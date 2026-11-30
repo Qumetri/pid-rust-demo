@@ -1,0 +1,68 @@
+// Colours, type sizes and spacing for every page, in one place.
+//
+// A `global` is a singleton every component can read: `Theme.accent`.
+// There are two colour schemes and one switch (`ember`): every colour is
+// a binding on that switch, so flipping it recolours the whole screen at
+// once, with no code that visits each element.
+//
+//   Raspberry  white paper, raspberry accent
+//   Ember      black panel, orange accent
+//
+// Sizes are logical pixels (the panel's 720 x 1280 at scale factor 2).
+
+export global Theme {
+    in-out property <bool> ember: false;
+
+    // Surfaces
+    out property <color> bg: ember ? #000000 : #ffffff;
+    out property <color> panel: ember ? #17100a : #fdf3f6;
+    out property <color> line: ember ? #33251a : #f0d9e2;
+    out property <color> line-strong: ember ? #4d3828 : #e3bfcd;
+    // Text
+    out property <color> ink: ember ? #fff3e4 : #2c0d1b;
+    out property <color> muted: ember ? #b39a83 : #87606f;
+    // The one accent: raspberry or orange
+    out property <color> accent: ember ? #ff7a00 : #c8124f;
+    out property <color> on-accent: ember ? #000000 : #ffffff;
+    out property <color> accent-soft: ember ? #331a00 : #fbe0ea;
+    // Plot
+    out property <color> plot-bg: ember ? #0d0906 : #ffffff;
+    out property <color> grid: ember ? #241a12 : #f6e7ed;
+    out property <color> output-line: ember ? #8a5a2c : #e9a6bf;
+    // Status colours: fine, starting/warning, failing, off
+    out property <color> good: ember ? #4ade80 : #15803d;
+    out property <color> warn: ember ? #fbbf24 : #b45309;
+    out property <color> bad: ember ? #ff5a4a : #dc2626;
+    out property <color> idle: ember ? #6f5c4c : #b9a2ac;
+    // The header drawing: a dark board with gold pins in both schemes
+    out property <color> board: ember ? #1d140c : #2c0d1b;
+    out property <color> pad: #c9a24a;
+
+    // One colour per device on the pin map (ids from src/pins.rs).
+    public pure function device(id: int) -> color {
+        if (id == 1) { return ember ? #5aa8ff : #1c62d4; }   // ultrasonic
+        if (id == 2) { return ember ? #35d3c0 : #0a8a78; }   // flow
+        if (id == 3) { return ember ? #ffc94d : #a86600; }   // DHT-22
+        if (id == 4) { return root.accent; }                 // pump A
+        if (id == 5) { return ember ? #ffb26b : #e2679a; }   // pump B
+        if (id == 6) { return ember ? #b49aff : #6a3bd3; }   // I2C
+        if (id == 7) { return ember ? #ff5a4a : #e3241a; }   // e-stop
+        if (id == 8) { return ember ? #5ee0f0 : #0e7490; }   // buttons
+        if (id == 9) { return ember ? #86e07a : #3f8f1f; }   // LEDs
+        if (id == 10) { return ember ? #d8c7b4 : #5d4a54; }  // display
+        return root.muted;
+    }
+
+    // Type scale (Barlow, embedded from ./fonts)
+    out property <length> t-hero: 44px;
+    out property <length> t-title: 20px;
+    out property <length> t-head: 16px;
+    out property <length> t-body: 14px;
+    out property <length> t-small: 12px;
+    out property <length> t-tiny: 11px;
+
+    out property <length> gutter: 12px;
+    out property <length> radius: 12px;
+    // Smallest comfortable touch target
+    out property <length> touch: 44px;
+}

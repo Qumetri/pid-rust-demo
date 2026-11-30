@@ -5,13 +5,20 @@ learning the language and now runs the real touchscreen:
 
 - a PID controller (P, PI, PD, PID) against a simulated water tank, or against real sensors;
 - drivers for every sensor and output on the parts list;
-- a touchscreen UI with four pages: **Control**, **Tuning**, **Sensors** and **Stats**.
+- a touchscreen UI with four pages: **Control**, **Tuning**, **Sensors** and **Stats**, in two colour schemes:
+  **Raspberry** (white and raspberry) and **Ember** (black and orange).
 
 <p align="center">
   <img src="docs/images/control.png" width="200" alt="Control page: live plot, auto/manual, setpoint, output, disturbance, input and output selection">
   <img src="docs/images/tuning.png" width="200" alt="Tuning page: mode, gains, action, anti-windup, derivative filter, output limits">
   <img src="docs/images/sensors.png" width="200" alt="Sensors page: a card per sensor and output with wiring and live state">
-  <img src="docs/images/stats.png" width="200" alt="Stats page: CPU, memory, storage, network and power">
+  <img src="docs/images/stats.png" width="200" alt="Stats page: CPU, memory, storage, network and power (before the colour schemes)">
+</p>
+<p align="center">
+  <img src="docs/images/control-ember.png" width="200" alt="Control page in the Ember scheme">
+  <img src="docs/images/tuning-ember.png" width="200" alt="Tuning page in the Ember scheme">
+  <img src="docs/images/pin-map.png" width="200" alt="The pin map at the bottom of the Sensors page">
+  <img src="docs/images/pin-map-ember.png" width="200" alt="The pin map with the ultrasonic sensor's pins lit">
 </p>
 
 Every file is heavily commented. The comments explain what the code does and why it is written that way, with C++
@@ -57,8 +64,12 @@ for drawing, and only the UI thread touches the screen.
 |---|---|
 | **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, disturbance, and the choice of input (simulated tank, ultrasonic level, flow) and output (simulation only, pump A, DAC) |
 | **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits |
-| **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors |
+| **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet) |
 | **Stats** | CPU (with a 60 s graph), memory, SD card, Ethernet/Wi-Fi, and power: under-voltage, throttling, core voltage, supply limits. It samples once a second, **only while the page is open** |
+
+The round button next to the tabs switches the colour scheme; `PID_THEME=ember` starts in Ember. The pin map is drawn
+from `src/pins.rs`, the same plan as `docs/IO-MAP.md`; its tests check that no GPIO has two jobs, that PWM is only on
+hardware PWM pins and that the drivers use the pins in the table.
 
 Safety: in auto, losing the input sets the output to 0 % and the plot shows a gap. Real outputs start and end at 0 %.
 The e-stop must still cut pump power in hardware.
@@ -143,7 +154,10 @@ Start at the top. Each file builds on the ones before it.
 | Flow sensor calibration | `PULSES_PER_LITRE` in `src/sensors/flow.rs` |
 | Pump PWM frequency | `PWM_HZ` in `src/outputs/pump.rs` |
 | Which outputs the Control page offers | `choices` in `src/outputs/mod.rs` |
-| Layout, colours, sizes, slider ranges | `src/bin/ui/window.slint` |
+| Layout, slider ranges | `src/bin/ui/window.slint` |
+| Colour schemes, type sizes, spacing | `src/bin/ui/theme.slint` |
+| Sliders, switches, drop-downs, tabs | `src/bin/ui/widgets.slint` |
+| The pin plan shown on the Sensors page | `HEADER` in `src/pins.rs` (keep `docs/IO-MAP.md` and `pinout.svg` in step) |
 | Stats warning thresholds | `stat_rows` in `src/bin/ui/stats_page.rs` |
 | The simulated tank | `WaterTank::new` in `src/plant.rs` |
 | Adding a sensor | the steps at the top of `src/sensors/mod.rs` |

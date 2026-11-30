@@ -1,0 +1,142 @@
+// The 40-pin header drawn as a picture: the board in the middle, two
+// columns of pins, and each pin's job written beside it.
+//
+// The rows come from src/pins.rs (`HEADER`), the same plan as
+// docs/IO-MAP.md. `lit` is worked out in Rust: when a device is chosen,
+// only its pins stay bright.
+
+import { Theme } from "theme.slint";
+
+export struct PinInfo {
+    number: int,
+    name: string,
+    role: string,
+    kind: int,      // 0 free, 1 3V3, 2 5V, 3 GND, 4 signal, 5 reserved
+    device: int,    // colour of a signal pin, see Theme.device
+    planned: bool,  // pins reserved, no code yet: drawn as a ring
+    lit: bool,
+}
+
+// One printed row of the header: an odd pin and the even pin beside it.
+export struct PinRow {
+    odd: PinInfo,
+    even: PinInfo,
+}
+
+component PinDot inherits Rectangle {
+    in property <PinInfo> pin;
+    property <bool> bare: pin.kind == 0 || pin.kind == 5;
+    property <bool> ring: pin.kind == 3 || (pin.kind == 4 && pin.planned);
+    property <color> fill: pin.kind == 4 ? Theme.device(pin.device)
+        : pin.kind == 1 ? #f2a51d
+        : pin.kind == 2 ? #e5484d
+        : Theme.pad;
+
+    width: 20px;
+    height: 20px;
+    opacity: pin.lit ? 1 : 0.22;
+    animate opacity { duration: 200ms; }
+    // Pin 1 is square on the real board, which is how you find it.
+    border-radius: pin.number == 1 ? 4px : 10px;
+    background: root.ring || root.bare ? Colors.transparent : root.fill;
+    border-width: root.ring ? 2px : 0px;
+    border-color: root.fill;
+
+    if root.bare: Rectangle {
+        width: 13px;
+        height: 13px;
+        border-radius: 6.5px;
+        background: Theme.pad.with-alpha(pin.kind == 5 ? 0.35 : 0.8);
+    }
+    Text {
+        text: pin.number;
+        font-size: 9px;
+        font-weight: 700;
+        color: root.ring ? root.fill
+            : root.bare ? #2a1a05
+            : pin.kind == 4 ? (Theme.ember ? #000000 : #ffffff)
+            : pin.kind == 2 ? #ffffff
+            : #2a1a05;
+    }
+}
+
+component PinText inherits Text {
+    in property <PinInfo> pin;
+    in property <bool> is-name;
+    font-size: is-name ? 10px : Theme.t-tiny;
+    font-weight: is-name ? 600 : 400;
+    color: !pin.lit ? Theme.muted.with-alpha(0.35)
+        : is-name ? (pin.kind == 4 ? Theme.device(pin.device) : Theme.muted)
+        : Theme.ink;
+    vertical-alignment: center;
+    overflow: elide;
+    animate color { duration: 200ms; }
+}
+
+export component PinMap inherits Rectangle {
+    in property <[PinRow]> rows;
+
+    // Fixed widths for the names and the board, so it stays centred.
+    property <length> gap: 5px;
+    property <length> board-width: 58px;
+    property <length> name-width: 42px;
+
+    height: list.preferred-height;
+
+    // The board strip behind the two pin columns.
+    Rectangle {
+        x: (root.width - root.board-width) / 2;
+        width: root.board-width;
+        height: root.height;
+        border-radius: 12px;
+        background: Theme.board;
+    }
+
+    list := VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        for row in root.rows: HorizontalLayout {
+            height: 24px;
+            spacing: root.gap;
+            // Both role columns ask for no width and stretch equally, so
+            // they always split the space left over in half.
+            PinText {
+                pin: row.odd;
+                text: row.odd.role;
+                preferred-width: 0px;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+            }
+            PinText {
+                pin: row.odd;
+                is-name: true;
+                text: row.odd.name;
+                width: root.name-width;
+                horizontal-alignment: right;
+            }
+            HorizontalLayout {
+                width: root.board-width;
+                alignment: center;
+                spacing: 6px;
+                padding-top: 2px;
+                padding-bottom: 2px;
+                PinDot { pin: row.odd; }
+                PinDot { pin: row.even; }
+            }
+            PinText {
+                pin: row.even;
+                is-name: true;
+                text: row.even.name;
+                width: root.name-width;
+            }
+            PinText {
+                pin: row.even;
+                text: row.even.role;
+                preferred-width: 0px;
+                min-width: 0px;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}

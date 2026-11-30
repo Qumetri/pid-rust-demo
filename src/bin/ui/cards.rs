@@ -3,6 +3,7 @@
 
 use crate::DeviceRow;
 use pid_rust_demo::outputs::{OutputBoard, OUTPUTS};
+use pid_rust_demo::pins::Device;
 use pid_rust_demo::sensors::{Health, SensorBoard, SensorInfo, SENSORS};
 use slint::{Model, VecModel};
 
@@ -61,6 +62,8 @@ pub fn sensor_rows(board: &SensorBoard) -> Vec<DeviceRow> {
                 health: code,
                 has_switch: true,
                 enabled: status.enabled,
+                // A tap on the card lights this device on the pin map.
+                pins_device: Device::for_sensor(info.id).id(),
             }
         })
         .collect()
@@ -91,6 +94,7 @@ pub fn output_rows(board: &OutputBoard) -> Vec<DeviceRow> {
                 health: code,
                 has_switch: false,
                 enabled: state.active,
+                pins_device: Device::for_output(info.id).id(),
             }
         })
         .collect()

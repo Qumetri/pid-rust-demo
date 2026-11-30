@@ -11,6 +11,7 @@
 pub mod hw;
 pub mod outputs;
 pub mod pid;
+pub mod pins;
 pub mod plant;
 pub mod sensors;
 pub mod stats;

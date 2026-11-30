@@ -1,11 +1,12 @@
 // The touchscreen layout, in Slint's own markup language.
 //
 // The Rust program (main.rs) compiles this file at build time. Slint then
-// generates Rust types for everything marked `export`:
+// generates Rust types for everything exported in main.rs:
 //   MainWindow  the window, with a getter and setter for every property
 //               (`set_kp`, `get_auto`, ...) and an `on_...` method for every
 //               callback;
-//   DeviceRow, StatRow  plain structs the Rust code fills in.
+//   DeviceRow, StatRow, PinRow, ...  plain structs the Rust code fills in;
+//   Theme       the colour scheme switch (theme.slint).
 // Typos here are compile errors in the Rust build.
 //
 // How data flows:
@@ -17,9 +18,22 @@
 // 720 x 1280 pixels are a 360 x 640 logical screen; the desktop window
 // uses the same size so it previews the panel layout.
 //
+// The files next to this one:
+//   theme.slint    the two colour schemes, type sizes, spacing
+//   widgets.slint  sliders, switches, drop-downs and tabs in those colours
+//   pins.slint     the picture of the 40-pin header (Sensors page)
+//
 // Tip: the Slint extension for VS Code shows a live preview of this file.
 
-import { Slider, ComboBox, VerticalBox, HorizontalBox, Switch, ScrollView, Palette } from "std-widgets.slint";
+import "fonts/Barlow-Regular.ttf";
+import "fonts/Barlow-SemiBold.ttf";
+import "fonts/Barlow-Bold.ttf";
+
+import { Theme } from "theme.slint";
+import { TuneSlider, Segmented, Toggle, ToggleRow, Picker, Chip, Tab, SchemeButton } from "widgets.slint";
+import { PinMap, PinRow, PinInfo } from "pins.slint";
+
+export { Theme, PinRow, PinInfo }
 
 // One card on the Sensors page, for a sensor or an output. `export`
 // makes Slint generate a matching Rust struct, `DeviceRow`.
@@ -37,6 +51,8 @@ export struct DeviceRow {
     // Sensors have an on/off switch; outputs follow the selection.
     has-switch: bool,
     enabled: bool,
+    // Which device's pins a tap on the card lights (ids from src/pins.rs).
+    pins-device: int,
 }
 
 // One line on the Stats page: a section heading, or a label and a
@@ -49,199 +65,140 @@ export struct StatRow {
     level: int,
 }
 
-// A reusable row: name on the left, slider in the middle, value on the right.
-component LabeledSlider inherits HorizontalBox {
-    in property <string> label;
-    in property <float> minimum: 0;
-    in property <float> maximum: 1;
-    in property <int> decimals: 2;
-    // Shown after the value, e.g. "%" or "s".
-    in property <string> suffix;
-    // `scale` multiplies the shown value: 100 shows 0..1 as 0..100 %.
-    in property <float> scale: 1;
-    in property <bool> enabled: true;
-    // `in-out` = both the Rust code and this component may change it.
-    in-out property <float> value;
-    callback changed();
-
-    padding: 0;
-    // Tall enough to hit with a finger.
-    min-height: 44px;
-    Text {
-        text: root.label;
-        width: 96px;
-        vertical-alignment: center;
-        opacity: root.enabled ? 1 : 0.6;
-    }
-    Slider {
-        minimum: root.minimum;
-        maximum: root.maximum;
-        enabled: root.enabled;
-        // `<=>` is a two-way binding: moving the slider updates
-        // `value`, and setting `value` moves the slider.
-        value <=> root.value;
-        changed => { root.changed(); }
-    }
-    Text {
-        text: (root.value * root.scale).to-fixed(root.decimals) + root.suffix;
-        width: 56px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-    }
+// A filter button above the pin map.
+export struct DeviceChip {
+    device: int,
+    name: string,
 }
 
-// A label and a drop-down list in one row.
-component LabeledComboBox inherits HorizontalLayout {
-    in property <string> label;
-    in property <[string]> model;
-    in-out property <int> current-index;
-    callback selected();
-
-    spacing: 8px;
-    min-height: 44px;
-    Text {
-        text: root.label;
-        width: 96px;
-        vertical-alignment: center;
-    }
-    ComboBox {
-        model: root.model;
-        current-index <=> root.current-index;
-        selected => { root.selected(); }
-    }
-}
-
-// A label and an on/off switch in one row.
-component LabeledSwitch inherits HorizontalLayout {
-    in property <string> label;
-    in-out property <bool> checked;
-    callback toggled();
-
-    min-height: 44px;
-    Text {
-        text: root.label;
-        horizontal-stretch: 1;
-        vertical-alignment: center;
-    }
-    Switch {
-        checked <=> root.checked;
-        toggled => { root.toggled(); }
-    }
-}
-
-// One line of the plot. The line itself is an SVG path string that
-// the Rust code regenerates about 30 times per second.
+// One line of a plot. The line itself is an SVG path string that the
+// Rust code regenerates about 30 times per second.
 component PlotLine inherits Path {
     width: 100%;
     height: 100%;
     // The Rust code draws in a fixed 1000 x 100 coordinate system;
-    // `fit: fill` stretches that to whatever size the window has.
+    // `fit: fill` stretches that to whatever size the plot has.
     viewbox-width: 1000;
     viewbox-height: 100;
     fit: fill;
     stroke-width: 2px;
 }
 
-// A large button for touch: page tabs and two-way choices.
-// `active` draws it highlighted.
-component TouchButton inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    callback clicked();
-
-    min-height: 44px;
-    horizontal-stretch: 1;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Palette.border;
-    background: root.active ? Palette.accent-background
-        : touch.pressed ? Palette.border
-        : Palette.control-background;
-
-    Text {
-        text: root.text;
-        font-size: 14px;
-        color: root.active ? Palette.accent-foreground : Palette.control-foreground;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        wrap: word-wrap;
-    }
-    // `touch :=` names the element so the background above can ask
-    // whether it is being pressed.
-    touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
-
 // A bold heading for a group of controls.
 component Heading inherits Text {
-    font-size: 15px;
+    font-size: Theme.t-head;
     font-weight: 700;
+    color: Theme.ink;
 }
 
-// One sensor or output: what it is, how it is wired, its state and
-// live values, and for sensors a switch to turn it on or off.
+// A small label above a number, for the readout on the Control page.
+component Stat inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> tone: Theme.ink;
+    alignment: end;
+    Text {
+        text: root.label;
+        font-size: Theme.t-tiny;
+        color: Theme.muted;
+        horizontal-alignment: right;
+    }
+    Text {
+        text: root.value;
+        font-size: Theme.t-head + 1px;
+        font-weight: 600;
+        color: root.tone;
+        horizontal-alignment: right;
+    }
+}
+
+// A page that is longer than the screen: drag it up and down.
+component Page inherits Flickable {
+    // A Flickable has no layout of its own: each page sets
+    // `content-height` from its column.
+    vertical-stretch: 1;
+}
+
+// One sensor or output: what it is, how it is wired, its state and live
+// values, and for sensors a switch. Tapping the card shows its pins.
 component DeviceCard inherits Rectangle {
     in property <DeviceRow> device;
     callback toggled(bool);
+    callback show-pins();
 
-    background: Palette.alternate-background;
-    border-radius: 8px;
+    border-radius: Theme.radius;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    height: body.preferred-height;
 
-    HorizontalLayout {
+    TouchArea {
+        clicked => { root.show-pins(); }
+    }
+    body := HorizontalLayout {
         padding: 12px;
-        spacing: 8px;
-
+        spacing: 10px;
+        // The device's colour from the pin map
+        Rectangle {
+            width: 4px;
+            border-radius: 2px;
+            background: Theme.device(root.device.pins-device);
+        }
         VerticalLayout {
-            spacing: 4px;
+            spacing: 3px;
             horizontal-stretch: 1;
-
             Text {
                 text: root.device.name;
-                font-size: 15px;
+                font-size: Theme.t-head - 1px;
                 font-weight: 700;
+                color: Theme.ink;
                 wrap: word-wrap;
             }
             Text {
                 text: root.device.wiring;
-                font-size: 11px;
+                font-size: Theme.t-tiny;
+                color: Theme.muted;
                 wrap: word-wrap;
-                opacity: 0.7;
             }
             Text {
                 text: root.device.role;
-                font-size: 11px;
+                font-size: Theme.t-tiny;
+                color: Theme.muted;
                 wrap: word-wrap;
-                opacity: 0.7;
             }
             HorizontalLayout {
                 spacing: 6px;
+                padding-top: 2px;
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 10px;
-                        height: 10px;
-                        border-radius: 5px;
-                        background: root.device.health == 2 ? #3fb950
-                            : root.device.health == 3 ? #f85149
-                            : root.device.health == 1 ? #d29922
-                            : #6e7681;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.device.health == 2 ? Theme.good
+                            : root.device.health == 3 ? Theme.bad
+                            : root.device.health == 1 ? Theme.warn
+                            : Theme.idle;
                     }
                 }
                 Text {
                     text: root.device.status;
+                    font-size: Theme.t-small;
+                    color: root.device.health == 3 ? Theme.bad : Theme.ink;
                     wrap: word-wrap;
                     horizontal-stretch: 1;
                 }
             }
-            if root.device.reading != "" : Text {
+            if root.device.reading != "": Text {
                 text: root.device.reading;
-                font-size: 18px;
+                font-size: Theme.t-head + 2px;
+                font-weight: 600;
+                color: Theme.ink;
             }
         }
-        if root.device.has-switch : VerticalLayout {
+        if root.device.has-switch: VerticalLayout {
             alignment: center;
-            Switch {
+            Toggle {
                 checked: root.device.enabled;
                 toggled => { root.toggled(self.checked); }
             }
@@ -255,26 +212,27 @@ component StatLine inherits HorizontalLayout {
     in property <StatRow> line;
 
     spacing: 8px;
-    padding-top: root.line.heading ? 10px : 0px;
-    // Headings need room for the larger bold text plus the gap above.
-    min-height: root.line.heading ? 34px : 22px;
+    padding-top: root.line.heading ? 12px : 0px;
+    min-height: root.line.heading ? 36px : 22px;
     Text {
         text: root.line.label;
         width: root.line.heading ? 300px : 104px;
-        font-size: root.line.heading ? 15px : 13px;
+        font-size: root.line.heading ? Theme.t-head : Theme.t-small + 1px;
         font-weight: root.line.heading ? 700 : 400;
+        color: root.line.heading ? Theme.ink : Theme.muted;
         vertical-alignment: center;
     }
     Text {
         text: root.line.value;
-        font-size: 13px;
+        font-size: Theme.t-small + 1px;
+        font-weight: 600;
         horizontal-stretch: 1;
         horizontal-alignment: right;
         vertical-alignment: center;
         wrap: word-wrap;
-        color: root.line.level == 2 ? #f85149
-            : root.line.level == 1 ? #d29922
-            : Palette.foreground;
+        color: root.line.level == 2 ? Theme.bad
+            : root.line.level == 1 ? Theme.warn
+            : Theme.ink;
     }
 }
 
@@ -282,12 +240,18 @@ export component MainWindow inherits Window {
     title: "PID controller";
     preferred-width: 360px;
     preferred-height: 640px;
+    background: Theme.bg;
+    default-font-family: "Barlow";
 
     // --- Written by Rust, read by the UI.
     in property <string> level-path;
     in property <string> setpoint-path;
     in property <string> output-path;
     in property <string> status;
+    // The newest measurement and output, for the big readout.
+    in property <float> pv-value;
+    in property <bool> pv-valid;
+    in property <float> output-value;
     in property <[DeviceRow]> sensors;
     in property <[DeviceRow]> outputs;
     // Stats page: the lines, and the CPU graph as an SVG path.
@@ -300,6 +264,9 @@ export component MainWindow inherits Window {
     // the plot follow them.
     in property <string> pv-unit: "cm";
     in property <float> pv-max: 40;
+    // Sensors page: the header picture and its filter buttons.
+    in property <[PinRow]> pin-rows;
+    in property <[DeviceChip]> device-chips;
 
     // --- Written by the UI, read by Rust when `settings-changed` fires.
     // Control page
@@ -325,83 +292,187 @@ export component MainWindow inherits Window {
     callback sensor-toggled(int, bool);
     // Fired when a tab is tapped, so Rust can start or stop the stats.
     callback page-changed(int);
+    // Sensors page: which device's pins are lit (0 = all).
+    in-out property <int> selected-device: 0;
+    callback select-device(int);
 
     // Which page is shown: 0 Control, 1 Tuning, 2 Sensors, 3 Stats.
     in-out property <int> page: 0;
 
-    VerticalBox {
+    // Fractions of the plot height, for the tank and the grid lines.
+    pure function y-of(value: float, height: length) -> length {
+        height * (1 - max(0, min(1, value / root.pv-max))) * 0.96 + height * 0.02
+    }
+
+    VerticalLayout {
         // ---------------------------------------------------------------
         // Page 0: Control.
         // `if` creates the page only while the condition holds. The
         // values live in the root properties above, so nothing is lost
         // when switching pages.
-        if root.page == 0 : VerticalLayout {
+        if root.page == 0: VerticalLayout {
+            padding: Theme.gutter;
+            padding-bottom: 6px;
             spacing: 6px;
             vertical-stretch: 1;
 
-            // Plot area
-            Rectangle {
-                background: #14181d;
-                border-radius: 6px;
-                min-height: 120px;
-                vertical-stretch: 1;
-                clip: true;
-
-                PlotLine { commands: root.output-path;   stroke: #5c6773; }
-                PlotLine { commands: root.setpoint-path; stroke: #e0af68; }
-                PlotLine { commands: root.level-path;    stroke: #4fc1ff; }
-
-                // Scale of the measurement axis.
+            // Live reading: the measurement large, setpoint and output small
+            HorizontalLayout {
+                spacing: 6px;
                 Text {
-                    x: 6px;
-                    y: 4px;
-                    text: root.pv-max.to-fixed(0) + " " + root.pv-unit;
-                    font-size: 11px;
-                    color: #8b949e;
+                    text: root.pv-valid ? root.pv-value.to-fixed(1) : "—";
+                    font-size: Theme.t-hero;
+                    font-weight: 600;
+                    color: Theme.ink;
+                    vertical-alignment: bottom;
+                }
+                VerticalLayout {
+                    alignment: end;
+                    padding-bottom: 7px;
+                    Text {
+                        text: root.pv-unit;
+                        font-size: Theme.t-head;
+                        font-weight: 600;
+                        color: Theme.muted;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    padding-bottom: 6px;
+                    Stat {
+                        label: "Setpoint";
+                        value: root.setpoint.to-fixed(1);
+                    }
+                    Stat {
+                        label: root.auto ? "Output" : "Output, hand";
+                        value: (root.output-value * 100).round() + " %";
+                        tone: root.auto ? Theme.ink : Theme.accent;
+                    }
                 }
             }
 
+            // The gauge (a sight glass, like on real equipment) and the plot
+            Rectangle {
+                min-height: 130px;
+                vertical-stretch: 1;
+                border-radius: Theme.radius;
+                background: Theme.panel;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 8px;
+
+                    glass := Rectangle {
+                        width: 34px;
+                        border-radius: 9px;
+                        background: Theme.plot-bg;
+                        border-width: 1.5px;
+                        border-color: Theme.line-strong;
+                        clip: true;
+
+                        // The liquid
+                        Rectangle {
+                            x: 0;
+                            width: parent.width;
+                            y: root.pv-valid ? root.y-of(root.pv-value, parent.height) : parent.height;
+                            height: parent.height - self.y;
+                            background: @linear-gradient(180deg, Theme.accent.with-alpha(0.95) 0%, Theme.accent.with-alpha(0.7) 100%);
+                        }
+                        // Graduations at a quarter, half and three quarters
+                        for mark in [0.25, 0.5, 0.75]: Rectangle {
+                            x: 0;
+                            y: root.y-of(mark * root.pv-max, parent.height);
+                            width: mark == 0.5 ? 12px : 7px;
+                            height: 1.5px;
+                            background: Theme.ink.with-alpha(0.35);
+                        }
+                        // Setpoint marker
+                        Rectangle {
+                            y: root.y-of(root.setpoint, parent.height) - 1.5px;
+                            height: 3px;
+                            background: Theme.ink;
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: 8px;
+                        background: Theme.plot-bg;
+                        clip: true;
+                        for mark in [0.25, 0.5, 0.75]: Rectangle {
+                            y: root.y-of(mark * root.pv-max, parent.height);
+                            height: 1px;
+                            background: Theme.grid;
+                        }
+                        PlotLine { commands: root.output-path; stroke: Theme.output-line; }
+                        PlotLine { commands: root.setpoint-path; stroke: Theme.ink; stroke-width: 1.5px; }
+                        PlotLine { commands: root.level-path; stroke: Theme.accent; stroke-width: 2.5px; }
+                        // Scale of the measurement axis
+                        Text {
+                            x: 6px;
+                            y: 3px;
+                            text: root.pv-max.to-fixed(0) + " " + root.pv-unit;
+                            font-size: Theme.t-tiny;
+                            color: Theme.muted;
+                        }
+                    }
+                }
+            }
+
+            // Legend
             HorizontalLayout {
                 spacing: 12px;
-                Text { text: "— measured"; color: #4fc1ff; }
-                Text { text: "— setpoint"; color: #e0af68; }
-                Text { text: "— output";   color: #5c6773; }
+                for item in [
+                    { name: "Measured", kind: 0 },
+                    { name: "Setpoint", kind: 1 },
+                    { name: "Output", kind: 2 },
+                ]: HorizontalLayout {
+                    spacing: 5px;
+                    Rectangle {
+                        width: 14px;
+                        height: 3px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 1.5px;
+                        background: item.kind == 0 ? Theme.accent : item.kind == 1 ? Theme.ink : Theme.output-line;
+                    }
+                    Text {
+                        text: item.name;
+                        font-size: Theme.t-tiny;
+                        color: Theme.muted;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
-            // Live numbers, the manual warning, and any output problem.
+            // The manual warning and any output problem (and live numbers).
             Text {
                 text: root.status;
+                font-size: Theme.t-tiny;
+                color: Theme.muted;
                 wrap: word-wrap;
             }
 
-            HorizontalLayout {
-                spacing: 8px;
-                TouchButton {
-                    text: "Auto";
-                    active: root.auto;
-                    clicked => {
-                        root.auto = true;
-                        root.settings-changed();
-                    }
-                }
-                TouchButton {
-                    text: "Manual";
-                    active: !root.auto;
-                    clicked => {
-                        root.auto = false;
-                        root.settings-changed();
-                    }
+            Segmented {
+                options: ["Auto", "Manual"];
+                current: root.auto ? 0 : 1;
+                selected(index) => {
+                    root.auto = index == 0;
+                    root.settings-changed();
                 }
             }
-            LabeledSlider {
-                label: "Setpoint " + root.pv-unit;
+            TuneSlider {
+                label: "Setpoint";
+                note: root.pv-unit;
                 maximum: root.pv-max;
                 decimals: 1;
                 value <=> root.setpoint;
                 changed => { root.settings-changed(); }
             }
             // Moves by itself in auto (showing the output), by hand in manual.
-            LabeledSlider {
-                label: root.auto ? "Output" : "Output (hand)";
+            TuneSlider {
+                label: "Output";
+                note: root.auto ? "from the PID" : "by hand";
                 enabled: !root.auto;
                 decimals: 0;
                 scale: 100;
@@ -409,7 +480,7 @@ export component MainWindow inherits Window {
                 value <=> root.manual-output;
                 changed => { root.settings-changed(); }
             }
-            LabeledSlider {
+            TuneSlider {
                 label: "Disturbance";
                 decimals: 0;
                 scale: 100;
@@ -417,208 +488,311 @@ export component MainWindow inherits Window {
                 value <=> root.disturbance;
                 changed => { root.settings-changed(); }
             }
-            LabeledComboBox {
-                label: "Input";
-                model: root.input-names;
-                current-index <=> root.input-index;
-                selected => { root.settings-changed(); }
-            }
-            LabeledComboBox {
-                label: "Output to";
-                model: root.output-names;
-                current-index <=> root.output-index;
-                selected => { root.settings-changed(); }
+            HorizontalLayout {
+                spacing: 8px;
+                Picker {
+                    label: "Input";
+                    open-up: true;
+                    model: root.input-names;
+                    current-index <=> root.input-index;
+                    selected => { root.settings-changed(); }
+                }
+                Picker {
+                    label: "Output to";
+                    open-up: true;
+                    model: root.output-names;
+                    current-index <=> root.output-index;
+                    selected => { root.settings-changed(); }
+                }
             }
         }
 
         // ---------------------------------------------------------------
         // Page 1: Tuning.
-        if root.page == 1 : VerticalLayout {
-            spacing: 6px;
-            vertical-stretch: 1;
+        if root.page == 1: Page {
+            content-height: tuning.preferred-height;
+            tuning := VerticalLayout {
+                width: root.width;
+                padding: Theme.gutter;
+                spacing: 6px;
 
-            LabeledComboBox {
-                label: "Mode";
-                model: ["P", "PI", "PD", "PID"];
-                current-index <=> root.mode-index;
-                selected => { root.settings-changed(); }
-            }
-            LabeledSlider {
-                label: "Kp";
-                maximum: 1;
-                value <=> root.kp;
-                changed => { root.settings-changed(); }
-            }
-            LabeledSlider {
-                label: "Ki";
-                maximum: 0.5;
-                value <=> root.ki;
-                changed => { root.settings-changed(); }
-            }
-            LabeledSlider {
-                label: "Kd";
-                maximum: 0.5;
-                value <=> root.kd;
-                changed => { root.settings-changed(); }
-            }
+                Heading { text: "Mode"; }
+                Segmented {
+                    options: ["P", "PI", "PD", "PID"];
+                    current <=> root.mode-index;
+                    selected => { root.settings-changed(); }
+                }
+                TuneSlider {
+                    label: "Kp";
+                    note: "proportional";
+                    maximum: 1;
+                    value <=> root.kp;
+                    changed => { root.settings-changed(); }
+                }
+                // Ki is used in PI and PID, Kd in PD and PID.
+                TuneSlider {
+                    label: "Ki";
+                    note: root.mode-index == 1 || root.mode-index == 3 ? "integral" : "off in this mode";
+                    enabled: root.mode-index == 1 || root.mode-index == 3;
+                    maximum: 0.5;
+                    value <=> root.ki;
+                    changed => { root.settings-changed(); }
+                }
+                TuneSlider {
+                    label: "Kd";
+                    note: root.mode-index >= 2 ? "derivative" : "off in this mode";
+                    enabled: root.mode-index >= 2;
+                    maximum: 0.5;
+                    value <=> root.kd;
+                    changed => { root.settings-changed(); }
+                }
 
-            Heading { text: "Action"; }
-            HorizontalLayout {
-                spacing: 8px;
-                TouchButton {
-                    text: "Normal";
-                    active: !root.inverted;
-                    clicked => {
-                        root.inverted = false;
+                Heading { text: "Action"; }
+                Segmented {
+                    options: ["Normal", "Inverted"];
+                    current: root.inverted ? 1 : 0;
+                    selected(index) => {
+                        root.inverted = index == 1;
                         root.settings-changed();
                     }
                 }
-                TouchButton {
-                    text: "Inverted";
-                    active: root.inverted;
-                    clicked => {
-                        root.inverted = true;
-                        root.settings-changed();
-                    }
+                Text {
+                    text: root.inverted
+                        ? "More output lowers the value (drain pump, cooling)."
+                        : "More output raises the value (filling pump, heater).";
+                    font-size: Theme.t-small;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+
+                ToggleRow {
+                    label: "Anti-windup";
+                    checked <=> root.anti-windup;
+                    toggled => { root.settings-changed(); }
+                }
+                TuneSlider {
+                    label: "D filter";
+                    note: "smoothing";
+                    maximum: 2;
+                    decimals: 1;
+                    suffix: " s";
+                    value <=> root.d-filter;
+                    changed => { root.settings-changed(); }
+                }
+
+                Heading { text: "Output limits"; }
+                TuneSlider {
+                    label: "Minimum";
+                    decimals: 0;
+                    scale: 100;
+                    suffix: " %";
+                    value <=> root.out-min;
+                    changed => { root.settings-changed(); }
+                }
+                TuneSlider {
+                    label: "Maximum";
+                    decimals: 0;
+                    scale: 100;
+                    suffix: " %";
+                    value <=> root.out-max;
+                    changed => { root.settings-changed(); }
                 }
             }
-            Text {
-                text: root.inverted
-                    ? "More output lowers the value (drain pump, cooling)"
-                    : "More output raises the value (filling pump, heater)";
-                font-size: 12px;
-                wrap: word-wrap;
-                opacity: 0.7;
-            }
-
-            LabeledSwitch {
-                label: "Anti-windup";
-                checked <=> root.anti-windup;
-                toggled => { root.settings-changed(); }
-            }
-            LabeledSlider {
-                label: "D filter";
-                maximum: 2;
-                decimals: 1;
-                suffix: " s";
-                value <=> root.d-filter;
-                changed => { root.settings-changed(); }
-            }
-
-            Heading { text: "Output limits"; }
-            LabeledSlider {
-                label: "Minimum";
-                decimals: 0;
-                scale: 100;
-                suffix: " %";
-                value <=> root.out-min;
-                changed => { root.settings-changed(); }
-            }
-            LabeledSlider {
-                label: "Maximum";
-                decimals: 0;
-                scale: 100;
-                suffix: " %";
-                value <=> root.out-max;
-                changed => { root.settings-changed(); }
-            }
-
-            // Pushes the controls to the top.
-            Rectangle { vertical-stretch: 1; }
         }
 
         // ---------------------------------------------------------------
-        // Page 2: Sensors and outputs. Longer than the screen, so it
-        // scrolls: drag it up and down with a finger.
-        if root.page == 2 : ScrollView {
-            vertical-stretch: 1;
+        // Page 2: Sensors and outputs, then the header picture. Longer
+        // than the screen, so it scrolls: drag it up and down with a finger.
+        if root.page == 2: sensors-page := Page {
+            content-height: sensors-column.preferred-height;
 
-            VerticalLayout {
-                spacing: 10px;
+            // Light a device's pins and scroll the picture into view.
+            function show-pins(device: int) {
+                root.selected-device = device;
+                root.select-device(device);
+                self.content-y = -min(max(0px, wiring.y - 8px), self.content-height - self.height);
+            }
 
-                Heading { text: "Controller input"; }
-                LabeledComboBox {
-                    label: "Input";
+            sensors-column := VerticalLayout {
+                width: root.width;
+                padding: Theme.gutter;
+                spacing: 8px;
+
+                Picker {
+                    label: "Controller input";
                     model: root.input-names;
                     current-index <=> root.input-index;
                     selected => { root.settings-changed(); }
                 }
 
-                Heading { text: "Sensors"; }
-                // A repeater: one card per entry in `sensors`. `i` is
-                // the index, `device` the entry.
-                for device[i] in root.sensors : DeviceCard {
+                HorizontalLayout {
+                    padding-top: 6px;
+                    Heading { text: "Sensors"; }
+                    Rectangle { horizontal-stretch: 1; }
+                    // Jump straight to the picture.
+                    Chip {
+                        text: "Pin map";
+                        clicked => { sensors-page.show-pins(0); }
+                    }
+                }
+                // A repeater: one card per entry in `sensors`. `i` is the
+                // index, `device` the entry.
+                for device[i] in root.sensors: DeviceCard {
                     device: device;
                     toggled(on) => { root.sensor-toggled(i, on); }
+                    show-pins => { sensors-page.show-pins(device.pins-device); }
                 }
 
                 Heading { text: "Outputs"; }
-                for device in root.outputs : DeviceCard {
+                for device in root.outputs: DeviceCard {
                     device: device;
+                    show-pins => { sensors-page.show-pins(device.pins-device); }
+                }
+
+                wiring := VerticalLayout {
+                    padding-top: 10px;
+                    spacing: 2px;
+                    Heading { text: "Pin map"; }
+                    Text {
+                        text: "The 40-pin header as planned in docs/IO-MAP.md. Tap a part to light its pins.";
+                        font-size: Theme.t-small;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                }
+                // Filter buttons in a strip that scrolls sideways.
+                Flickable {
+                    height: 36px;
+                    content-width: chips.preferred-width;
+                    chips := HorizontalLayout {
+                        spacing: 6px;
+                        Chip {
+                            text: "All";
+                            on: root.selected-device == 0;
+                            clicked => { root.selected-device = 0; root.select-device(0); }
+                        }
+                        for chip in root.device-chips: Chip {
+                            text: chip.name;
+                            dot: Theme.device(chip.device);
+                            on: root.selected-device == chip.device;
+                            clicked => {
+                                root.selected-device = chip.device;
+                                root.select-device(chip.device);
+                            }
+                        }
+                    }
+                }
+                PinMap {
+                    rows: root.pin-rows;
+                }
+                // Key
+                HorizontalLayout {
+                    spacing: 12px;
+                    for key in [
+                        { name: "3.3 V", fill: #f2a51d, ring: false },
+                        { name: "5 V", fill: #e5484d, ring: false },
+                        { name: "Ground", fill: Colors.transparent, ring: true },
+                        { name: "Planned", fill: Colors.transparent, ring: true },
+                    ]: HorizontalLayout {
+                        spacing: 5px;
+                        Rectangle {
+                            width: 12px;
+                            height: 12px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 6px;
+                            background: key.fill;
+                            border-width: key.ring ? 2px : 0px;
+                            border-color: key.name == "Planned" ? Theme.muted : Theme.pad;
+                        }
+                        Text {
+                            text: key.name;
+                            font-size: Theme.t-tiny;
+                            color: Theme.muted;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                for note in [
+                    "Pin 1 is the square pad.",
+                    "Ringed pins are planned: the buttons, LEDs and e-stop sense have no code yet.",
+                    "Flow pulses need a 10 k / 20 k divider: the sensor swings to 5 V.",
+                    "Ultrasonic Echo is safe only with the sensor on 3.3 V.",
+                    "GPIO14 and 15 carry the serial console; GPIO21 is spare.",
+                ]: Text {
+                    text: note;
+                    font-size: Theme.t-small;
+                    color: Theme.muted;
+                    wrap: word-wrap;
                 }
             }
         }
 
         // ---------------------------------------------------------------
         // Page 3: Stats. Rust only samples while this page is open.
-        if root.page == 3 : ScrollView {
-            vertical-stretch: 1;
-
-            VerticalLayout {
+        if root.page == 3: Page {
+            content-height: stats-column.preferred-height;
+            stats-column := VerticalLayout {
+                width: root.width;
+                padding: Theme.gutter;
                 spacing: 2px;
-                // Keep the values clear of the scroll bar.
-                padding-right: 12px;
 
                 Heading { text: "CPU usage, last 60 s"; }
                 Rectangle {
-                    background: #14181d;
-                    border-radius: 6px;
-                    height: 80px;
+                    height: 84px;
+                    border-radius: Theme.radius;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.line;
                     clip: true;
 
-                    PlotLine { commands: root.cpu-path; stroke: #3fb950; }
+                    PlotLine { commands: root.cpu-path; stroke: Theme.accent; stroke-width: 2px; }
                     Text {
-                        x: 6px;
+                        x: 8px;
                         y: 4px;
                         text: "100 %";
-                        font-size: 11px;
-                        color: #8b949e;
+                        font-size: Theme.t-tiny;
+                        color: Theme.muted;
                     }
                 }
-                for line in root.stats : StatLine {
+                for line in root.stats: StatLine {
                     line: line;
                 }
                 Text {
                     text: "Updated every second while this page is open.";
-                    font-size: 11px;
-                    opacity: 0.6;
+                    font-size: Theme.t-tiny;
+                    color: Theme.muted;
                 }
             }
         }
 
-        // --- Page tabs, always at the bottom.
+        // --- Page tabs and the colour scheme button, always at the bottom.
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
         HorizontalLayout {
-            spacing: 6px;
-            TouchButton {
+            padding-left: 4px;
+            Tab {
                 text: "Control";
                 active: root.page == 0;
                 clicked => { root.page = 0; root.page-changed(0); }
             }
-            TouchButton {
+            Tab {
                 text: "Tuning";
                 active: root.page == 1;
                 clicked => { root.page = 1; root.page-changed(1); }
             }
-            TouchButton {
+            Tab {
                 text: "Sensors";
                 active: root.page == 2;
                 clicked => { root.page = 2; root.page-changed(2); }
             }
-            TouchButton {
+            Tab {
                 text: "Stats";
                 active: root.page == 3;
                 clicked => { root.page = 3; root.page-changed(3); }
             }
+            SchemeButton { }
         }
     }
 }

@@ -10,17 +10,23 @@
 //!   Control  plot, auto/manual, setpoint, output, disturbance, input
 //!            and output selection
 //!   Tuning   mode, gains, action, anti-windup, derivative filter, limits
-//!   Sensors  every sensor and output with its wiring and live state
+//!   Sensors  every sensor and output with its wiring and live state,
+//!            then a picture of the 40-pin header (src/pins.rs)
 //!   Stats    CPU, memory, storage, network and power of the Pi, sampled
 //!            only while the page is open
 //!
 //! The program is split into small files in this folder:
 //!   main.rs        start-up: creates the window and starts the threads
-//!   window.slint   the screen layout
+//!   window.slint   the screen layout (with theme.slint, widgets.slint
+//!                  and pins.slint next to it)
 //!   control.rs     settings, samples and the control loop
 //!   plot.rs        turns values into plot lines
 //!   cards.rs       the sensor and output cards
 //!   stats_page.rs  the Stats page and its thread
+//!
+//! Two colour schemes, switched with the round button next to the tabs:
+//! Raspberry (white and raspberry) and Ember (black and orange).
+//! `PID_THEME=ember` starts in Ember.
 //!
 //! How the threads talk to each other:
 //!
@@ -45,9 +51,10 @@ use cards::{output_rows, sensor_rows, update_rows};
 use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN};
 use pid_rust_demo::outputs::{self, Output, OutputBoard};
 use pid_rust_demo::pid::{Action, Gains, Mode, Options};
+use pid_rust_demo::pins::{self, Device, Pin, HEADER};
 use pid_rust_demo::sensors::{self, Input, SensorBoard};
 use plot::build_path;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 use stats_page::{run_stats, stat_rows, LatestStats, CPU_HISTORY_LEN, STATS_PAGE};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -58,9 +65,10 @@ use std::time::Duration;
 
 // The screen layout lives in window.slint, next to this file. The
 // `slint!` macro compiles it while Rust compiles this program, and
-// generates the Rust types `MainWindow`, `DeviceRow` and `StatRow`.
+// generates the Rust types `MainWindow`, `DeviceRow`, `StatRow`, the pin
+// map's `PinRow`, `PinInfo` and `DeviceChip`, and the `Theme` global.
 slint::slint! {
-    export { MainWindow, DeviceRow, StatRow } from "window.slint";
+    export { MainWindow, DeviceRow, StatRow, PinRow, PinInfo, DeviceChip, Theme } from "window.slint";
 }
 
 /// `main` can return a Result. If creating the window fails, the `?`
@@ -92,7 +100,13 @@ fn main() -> Result<(), slint::PlatformError> {
     let output_board = outputs::new_board();
 
     let window = MainWindow::new()?;
+    // `is_ok_and` is true only when the variable exists and the test
+    // passes, so a missing variable needs no special case.
+    if std::env::var("PID_THEME").is_ok_and(|v| v == "ember") {
+        window.global::<Theme>().set_ember(true);
+    }
     show_starting_values(&window, &initial, &inputs, &output_choices);
+    connect_pin_map(&window);
     connect_settings(&window, &shared, inputs, output_choices);
     connect_sensor_switches(&window, &board);
     let latest_stats = start_stats(&window);
@@ -163,6 +177,56 @@ fn show_starting_values(
     window.set_input_names(ModelRc::new(VecModel::from(names)));
     let names: Vec<SharedString> = output_choices.iter().map(|o| o.label().into()).collect();
     window.set_output_names(ModelRc::new(VecModel::from(names)));
+}
+
+/// The header picture on the Sensors page and its filter buttons.
+fn connect_pin_map(window: &MainWindow) {
+    // `Rc` is the single-threaded `Arc`: the window and the callback
+    // below both hold the same list.
+    let pin_model = Rc::new(VecModel::from(pin_rows(0)));
+    window.set_pin_rows(ModelRc::from(pin_model.clone()));
+
+    let chips: Vec<DeviceChip> = Device::ALL
+        .iter()
+        .map(|d| DeviceChip {
+            device: d.id(),
+            name: d.name().into(),
+        })
+        .collect();
+    window.set_device_chips(ModelRc::new(VecModel::from(chips)));
+
+    window.on_select_device(move |device| {
+        // Change the rows in place rather than replacing the list, so
+        // the pins fade (the markup animates `opacity`) instead of being
+        // rebuilt.
+        for (index, row) in pin_rows(device).into_iter().enumerate() {
+            pin_model.set_row_data(index, row);
+        }
+    });
+}
+
+/// The header as 20 printed rows; `selected` (a device id, 0 for all)
+/// decides which pins are lit.
+fn pin_rows(selected: i32) -> Vec<PinRow> {
+    // A closure that converts one table entry into the screen's struct.
+    let info = |pin: &Pin| PinInfo {
+        number: pin.number as i32,
+        name: pin.name.into(),
+        role: pin.role.into(),
+        kind: pin.kind.id(),
+        // `map_or` gives 0 when the list is empty.
+        device: pin.devices.first().map_or(0, |d| d.id()),
+        planned: pin.planned,
+        lit: pins::lit(pin, selected),
+    };
+    // `chunks(2)` walks the table two pins at a time: (1, 2), (3, 4), ...
+    HEADER
+        .chunks(2)
+        .map(|pair| PinRow {
+            odd: info(&pair[0]),
+            even: info(&pair[1]),
+        })
+        .collect()
 }
 
 /// UI -> control thread: whenever any control changes, read them all and
@@ -388,6 +452,12 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
 
     // `.last()` returns an Option: the history is empty at first.
     if let Some(latest) = history.last() {
+        // The big readout. A missing reading is NaN: show a dash then.
+        window.set_pv_valid(latest.measured.is_finite());
+        if latest.measured.is_finite() {
+            window.set_pv_value(latest.measured as f32);
+        }
+        window.set_output_value(latest.output as f32);
         // In auto, let the Output slider follow the live output, so
         // switching to manual starts exactly from there.
         if settings.auto {
