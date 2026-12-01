@@ -105,7 +105,13 @@ pub fn format_reading(info: &SensorInfo, values: &[f64]) -> String {
     info.signals
         .iter()
         .zip(values)
-        .map(|(signal, value)| format!("{} {value:.1} {}", signal.name, signal.unit))
+        // `{value:.prec$}` takes the number of decimals from a variable.
+        .map(|(signal, value)| {
+            let prec = signal.decimals;
+            format!("{} {value:.prec$} {}", signal.name, signal.unit)
+                .trim_end()
+                .to_string()
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -120,5 +126,15 @@ mod tests {
         let dht = &SENSORS[sensors::SensorId::Dht22 as usize];
         let text = format_reading(dht, &[21.44, 40.0]);
         assert_eq!(text, "Temperature 21.4 °C\nHumidity 40.0 %");
+    }
+
+    #[test]
+    fn counts_have_no_decimals_and_no_trailing_space() {
+        let flow = &SENSORS[sensors::SensorId::Flow as usize];
+        let text = format_reading(flow, &[1.234, 0.5, 225.0, 7.5, 0.31]);
+        assert_eq!(
+            text,
+            "Flow 1.2 l/min\nTotal 0.50 l\nPulses 225\nPulse rate 7.5 Hz\nLast pulse 0.3 s ago"
+        );
     }
 }

@@ -13,6 +13,16 @@
 //! swings up to its supply voltage. Powered from 5 V, the signal must go
 //! through a divider (for example 10 kΩ in series, 20 kΩ to GND) before it
 //! reaches the Pi's 3.3 V input. Measure the signal voltage first.
+//!
+//! Is it connected? A GPIO input cannot tell "sensor plugged in, no water"
+//! from "nothing plugged in": both give no pulses. So until the first pulse
+//! arrives, the driver reports "no pulses yet" instead of a reassuring
+//! 0 l/min. Spin the turbine (blow gently through it, or run the pump) and
+//! the card turns green. After that, "Last pulse" shows how long ago the
+//! turbine last moved, and "Pulses" counts up with every turn.
+//!
+//! The Pi's internal pull-down keeps the pin at 0 when nothing drives it,
+//! so a loose wire reads as "no flow" instead of picking up random noise.
 
 use super::Driver;
 
@@ -39,12 +49,14 @@ pub struct Flow {
     last_seqno: u32,
     last_read: std::time::Instant,
     total_pulses: u64,
+    /// When the newest pulse arrived; `None` until the first one.
+    last_pulse: Option<std::time::Instant>,
 }
 
 #[cfg(target_os = "linux")]
 impl Flow {
     pub fn open() -> Result<Self, String> {
-        use gpiocdev::line::EdgeDetection;
+        use gpiocdev::line::{Bias, EdgeDetection};
 
         let line = gpiocdev::find_named_line(FLOW_LINE).ok_or(format!("{FLOW_LINE} not found"))?;
         let request = gpiocdev::Request::builder()
@@ -55,6 +67,9 @@ impl Flow {
             .with_kernel_event_buffer_size(1024)
             .with_line(line.info.offset)
             .as_input()
+            // Hold the pin low when nothing drives it (see the top of
+            // this file). The sensor's own pull-up easily overrides it.
+            .with_bias(Bias::PullDown)
             .with_edge_detection(EdgeDetection::RisingEdge)
             .request()
             .map_err(|e| format!("cannot use {FLOW_LINE}: {e}"))?;
@@ -63,6 +78,7 @@ impl Flow {
             last_seqno: 0,
             last_read: std::time::Instant::now(),
             total_pulses: 0,
+            last_pulse: None,
         })
     }
 }
@@ -84,11 +100,25 @@ impl Driver for Flow {
         let seconds = (now - self.last_read).as_secs_f64();
         self.last_read = now;
         self.total_pulses += pulses as u64;
+        if pulses > 0 {
+            self.last_pulse = Some(now);
+        }
 
-        // No pulses is a valid reading (no flow), not an error.
+        // Before the first pulse we cannot know a sensor is there at all.
+        // `let ... else` runs the `else` block when the pattern does not
+        // match, here when `last_pulse` is still `None`.
+        let Some(last_pulse) = self.last_pulse else {
+            return Err("no pulses yet: spin the turbine to test".to_string());
+        };
+
+        // Once the sensor has shown it is there, no pulses is a valid
+        // reading (no flow), not an error.
         Ok(vec![
             pulses_to_flow_lpm(pulses, seconds),
             self.total_pulses as f64 / PULSES_PER_LITRE,
+            self.total_pulses as f64,
+            if seconds > 0.0 { pulses as f64 / seconds } else { 0.0 },
+            (now - last_pulse).as_secs_f64(),
         ])
     }
 }
