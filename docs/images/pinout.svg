@@ -60,9 +60,9 @@
 <text x="370.0" y="245" text-anchor="end" font-size="13" fill="#24292e">Flow sensor (via divider)</text>
 <circle cx="516.0" cy="240" r="9" fill="#d4af37"/>
 <text x="516.0" y="244" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">12</text>
-<rect x="546.0" y="229" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
-<text x="583.0" y="245" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO18</text>
-<text x="630.0" y="245" text-anchor="start" font-size="13" fill="#586069" font-style="italic">LED 6</text>
+<rect x="546.0" y="229" width="74" height="22" rx="4" fill="#ffffff" stroke="#d1d5da"/>
+<text x="583.0" y="245" text-anchor="middle" font-size="12" font-weight="bold" fill="#24292e">GPIO18</text>
+<text x="630.0" y="245" text-anchor="start" font-size="13" fill="#586069">Spare (hardware PWM)</text>
 <circle cx="484.0" cy="270" r="9" fill="#d4af37"/>
 <text x="484.0" y="274" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">13</text>
 <rect x="380.0" y="259" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
@@ -96,7 +96,7 @@
 <text x="484.0" y="364" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">19</text>
 <rect x="380.0" y="349" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
 <text x="417.0" y="365" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO10</text>
-<text x="370.0" y="365" text-anchor="end" font-size="13" fill="#586069" font-style="italic">LED 4</text>
+<text x="370.0" y="365" text-anchor="end" font-size="13" fill="#586069" font-style="italic">Keypad row 1</text>
 <circle cx="516.0" cy="360" r="9" fill="#d4af37"/>
 <text x="516.0" y="364" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">20</text>
 <rect x="546.0" y="349" width="74" height="22" rx="4" fill="#24292e" stroke="#d1d5da"/>
@@ -105,7 +105,7 @@
 <text x="484.0" y="394" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">21</text>
 <rect x="380.0" y="379" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
 <text x="417.0" y="395" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO9</text>
-<text x="370.0" y="395" text-anchor="end" font-size="13" fill="#586069" font-style="italic">LED 3</text>
+<text x="370.0" y="395" text-anchor="end" font-size="13" fill="#586069" font-style="italic">Keypad row 2</text>
 <circle cx="516.0" cy="390" r="9" fill="#d4af37"/>
 <text x="516.0" y="394" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">22</text>
 <rect x="546.0" y="379" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
@@ -115,12 +115,12 @@
 <text x="484.0" y="424" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">23</text>
 <rect x="380.0" y="409" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
 <text x="417.0" y="425" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO11</text>
-<text x="370.0" y="425" text-anchor="end" font-size="13" fill="#586069" font-style="italic">LED 5</text>
+<text x="370.0" y="425" text-anchor="end" font-size="13" fill="#586069" font-style="italic">Keypad row 3</text>
 <circle cx="516.0" cy="420" r="9" fill="#d4af37"/>
 <text x="516.0" y="424" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">24</text>
 <rect x="546.0" y="409" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
 <text x="583.0" y="425" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO8</text>
-<text x="630.0" y="425" text-anchor="start" font-size="13" fill="#586069" font-style="italic">LED 2</text>
+<text x="630.0" y="425" text-anchor="start" font-size="13" fill="#586069" font-style="italic">Keypad row 4</text>
 <circle cx="484.0" cy="450" r="9" fill="#d4af37"/>
 <text x="484.0" y="454" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">25</text>
 <rect x="380.0" y="439" width="74" height="22" rx="4" fill="#24292e" stroke="#d1d5da"/>
@@ -129,7 +129,7 @@
 <text x="516.0" y="454" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">26</text>
 <rect x="546.0" y="439" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
 <text x="583.0" y="455" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO7</text>
-<text x="630.0" y="455" text-anchor="start" font-size="13" fill="#586069" font-style="italic">LED 1</text>
+<text x="630.0" y="455" text-anchor="start" font-size="13" fill="#586069" font-style="italic">Keypad column 1</text>
 <circle cx="484.0" cy="480" r="9" fill="#d4af37"/>
 <text x="484.0" y="484" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">27</text>
 <rect x="380.0" y="469" width="74" height="22" rx="4" fill="#e1e4e8" stroke="#d1d5da"/>
@@ -172,7 +172,7 @@
 <text x="484.0" y="604" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">35</text>
 <rect x="380.0" y="589" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
 <text x="417.0" y="605" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO19</text>
-<text x="370.0" y="605" text-anchor="end" font-size="13" fill="#586069" font-style="italic">LED 7</text>
+<text x="370.0" y="605" text-anchor="end" font-size="13" fill="#586069" font-style="italic">Keypad column 2</text>
 <circle cx="516.0" cy="600" r="9" fill="#d4af37"/>
 <text x="516.0" y="604" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">36</text>
 <rect x="546.0" y="589" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
@@ -187,7 +187,7 @@
 <text x="516.0" y="634" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">38</text>
 <rect x="546.0" y="619" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
 <text x="583.0" y="635" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO20</text>
-<text x="630.0" y="635" text-anchor="start" font-size="13" fill="#586069" font-style="italic">LED 8</text>
+<text x="630.0" y="635" text-anchor="start" font-size="13" fill="#586069" font-style="italic">Keypad column 3</text>
 <circle cx="484.0" cy="660" r="9" fill="#d4af37"/>
 <text x="484.0" y="664" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">39</text>
 <rect x="380.0" y="649" width="74" height="22" rx="4" fill="#24292e" stroke="#d1d5da"/>
@@ -216,5 +216,5 @@
 <rect x="610" y="738" width="18" height="18" rx="3" fill="#ffffff" stroke="#d1d5da"/>
 <text x="636" y="752" font-size="13" fill="#24292e">Spare</text>
 <text x="40" y="798" font-size="12" fill="#586069">VMA409 IN1/IN3 are wired to 3.3 V and IN2/IN4 to GND (pumps run one way). The pumps and VMA409 have their own supply with a common GND.</text>
-<text x="40" y="818" font-size="12" fill="#586069">Keypad: no pins left. An MCP23017 I2C expander is recommended (see docs/IO-MAP.md).</text>
+<text x="40" y="818" font-size="12" fill="#586069">Keypad (3×4): columns are driven low one at a time, rows are read with pull-ups. The status LEDs were dropped.</text>
 </svg>

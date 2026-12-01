@@ -34,8 +34,8 @@ verified that day is in [§11](#11-bring-up-on-the-pi-26-november-2026). The ste
 | GY-521 (MPU6050) accelerometer and gyroscope | Role in the rig not decided yet |
 | VMA409 motor driver (5–35 V) | Drives the demo pumps with PWM (two channels) |
 | MCP4725 DAC | Analogue output, planned as the external controller output |
-| Keypad | Number entry, as an alternative to an on-screen pad |
-| E-stop, on/off switch, 6 normally closed buttons, 8 green LEDs | Safety and panel controls |
+| Keypad (3×4) | Number entry for values, alongside the sliders; wired straight to 7 GPIOs |
+| E-stop, on/off switch, 6 normally closed buttons | Safety and panel controls (status LEDs dropped 1 Dec 2026) |
 | HDR-15-5 and HDR-60-5 (5 V DIN-rail supplies), fuses, AC connector and cable, DC-to-USB | Power |
 | 30 mm 5 V fan | Enclosure cooling |
 | WAGO connectors, pin headers, jumper wires, SD card | Wiring and storage |
@@ -286,8 +286,8 @@ The Pi plan keeps the same web design (uPlot, WebSocket, batched binary frames) 
 - Should analogue external sensors (0–10 V, 4–20 mA) be supported? That means adding the ADS1115.
 - Is the web page view-only, or may it change gains? Control over the network needs authentication and more care.
 - ~~`rppal` or `linux-embedded-hal`?~~ Neither: `gpiocdev` plus kernel drivers and small drivers of our own (§11).
-- Keypad: add an MCP23017 I2C expander, or use an on-screen number pad? The pins run out otherwise
-  ([`IO-MAP.md`](IO-MAP.md)).
+- ~~Keypad: MCP23017 expander or on-screen pad?~~ Neither: the status LEDs were dropped, which frees enough GPIOs to
+  wire the 3×4 keypad directly ([`IO-MAP.md`](IO-MAP.md)).
 - Pulses per litre of the WPSE470 flow sensor: not found in any datasheet; to be calibrated.
 
 ## 11. Bring-up on the Pi (26 November 2026)
@@ -350,4 +350,4 @@ flowchart TB
 
 - Kernel lines in `config.txt` for I2C, the DHT driver and PWM (waiting for approval).
 - Testing every driver on the real parts.
-- Cascade and feedforward modes; e-stop sense, buttons and LEDs; on-screen calibration; saved profiles; watchdog.
+- Cascade and feedforward modes; e-stop sense, buttons and keypad; on-screen calibration; saved profiles; watchdog.
