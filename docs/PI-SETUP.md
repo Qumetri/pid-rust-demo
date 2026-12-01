@@ -141,8 +141,8 @@ To undo: `sudo rm /etc/sudoers.d/010_pidcontroller-nopasswd`.
 
 ## 8. Kernel features for the sensors and outputs
 
-**Not added yet.** These go in `/boot/firmware/config.txt` and need a reboot. See [IO-MAP.md](IO-MAP.md) for what
-each is for.
+**Added on 1 December 2026.** These lines are at the end of `/boot/firmware/config.txt` (the previous version is
+saved as `config.txt.bak-2026-12-01`). See [IO-MAP.md](IO-MAP.md) for what each is for.
 
 ```
 dtparam=i2c_arm=on                                  # MCP4725 DAC, MPU6050
@@ -150,7 +150,18 @@ dtoverlay=dht11,gpiopin=4                           # DHT-22 (kernel driver)
 dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4   # pump PWM; disables the 3.5 mm audio jack
 ```
 
-To try the DHT-22 driver until the next reboot instead: `sudo dtoverlay dht11 gpiopin=4`.
+`i2c-dev` was also added to `/etc/modules`, so `/dev/i2c-1` appears at boot.
+
+They were loaded straight away, without a reboot, with:
+
+```
+sudo dtparam i2c_arm=on && sudo modprobe i2c-dev
+sudo dtoverlay dht11 gpiopin=4
+sudo dtoverlay pwm-2chan pin=12 func=4 pin2=13 func2=4
+```
+
+Check: `sudo dtoverlay -l` lists all three; `/sys/class/pwm/pwmchip1` links to `fe20c000.pwm` (the pumps), and
+`/sys/bus/iio/devices/iio:device0/name` reads `dht11@4`.
 
 Do not use `/sys/class/pwm/pwmchip0` for the pumps: on this Pi it is the **touchscreen backlight**.
 

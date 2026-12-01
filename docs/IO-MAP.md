@@ -47,11 +47,11 @@ it must correct.
 |---|---|---|---|
 | RCWL-1601 ultrasonic | input | **Process value**: tank level (mounting height − distance). Outer loop of the cascade demo | driver |
 | WPSE470 flow sensor | input | **Process value**: flow rate. Inner loop of the cascade demo, or the measured disturbance for feedforward | driver |
-| DHT-22 | input | Monitoring only (slow, some reads fail). Enclosure temperature; could later switch the fan | driver (kernel overlay loaded until reboot only) |
-| GY-521 (MPU6050) | input | Monitoring only until its role is decided: pump vibration, rig tilt | driver (needs I2C) |
-| Pump A on VMA409 channel A | output | **Controller output**: fills the tank | driver (needs PWM overlay) |
-| Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, set by hand, to show load rejection | driver (needs PWM overlay) |
-| MCP4725 DAC | output | **Controller output** for external use: 0–3.3 V analogue | driver (needs I2C) |
+| DHT-22 | input | Monitoring only (slow, some reads fail). Enclosure temperature; could later switch the fan | driver (overlay in config.txt) |
+| GY-521 (MPU6050) | input | Monitoring only until its role is decided: pump vibration, rig tilt | driver (I2C on) |
+| Pump A on VMA409 channel A | output | **Controller output**: fills the tank | driver (PWM on) |
+| Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, set by hand, to show load rejection | driver (PWM on) |
+| MCP4725 DAC | output | **Controller output** for external use: 0–3.3 V analogue | driver (I2C on) |
 | E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it and show it | planned |
 | 6 normally closed buttons | input | Physical shortcuts: auto/manual, setpoint up/down, page, start/stop | planned |
 | 8 green LEDs | output | Status: power, auto, manual, output saturated, sensor fault, e-stop, ... | planned |
@@ -59,6 +59,27 @@ it must correct.
 | Fan 5 V | output | Enclosure cooling: always on from 5 V, or switched by a transistor from the DHT-22 temperature | planned |
 | On/off switch, fuses, AC parts, HDR-15-5/HDR-60-5, DC-to-USB | power | No signal to the Pi | n/a |
 | Touch Display 2 | UI | Screen and touch, on DSI | working |
+
+Since 1 December 2026, `/boot/firmware/config.txt` turns on everything the drivers need (I2C, the `dht11` overlay
+on GPIO4, and `pwm-2chan` on GPIO12/13); see [`PI-SETUP.md`](PI-SETUP.md).
+
+### Testing a sensor by plugging it in
+
+Every sensor is switched on from the start, and its thread retries once a second. So you can wire a sensor while the
+UI runs and watch its card on the Sensors page turn green; there's no need to restart. After five failed reads in a row,
+the driver is closed and opened again, so unplugging and replugging also recovers (an MPU6050 that lost power comes
+back asleep, and reopening wakes it).
+
+The **flow sensor** needs water to prove it is there: a GPIO input can't tell "no sensor" from "no flow". Its card
+says *no pulses yet* until the turbine turns. Blow gently through it or run the pump: the card turns green, the status
+dot flashes with each batch of pulses, and **Pulses** counts up. **Last pulse** shows how long ago it last turned.
+
+On the Control page, a badge above the big readout always says where the measurement comes from:
+
+- **SIMULATED** (grey outline, hollow ring): the model tank in `plant.rs`; no hardware involved.
+- **LIVE · *sensor*** (filled green): a real sensor with fresh readings. With the flow sensor as input, the dot
+  blinks while water flows.
+- **NO SIGNAL** (filled red): a real sensor is selected but isn't answering; the text says why.
 
 ## 2. Pin plan (40-pin header)
 
