@@ -45,6 +45,7 @@
 mod cards;
 mod control;
 mod plot;
+mod source;
 mod stats_page;
 
 use cards::{output_rows, sensor_rows, update_rows};
@@ -52,7 +53,7 @@ use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedSta
 use pid_rust_demo::outputs::{self, Output, OutputBoard};
 use pid_rust_demo::pid::{Action, Gains, Mode, Options};
 use pid_rust_demo::pins::{self, Device, Pin, HEADER};
-use pid_rust_demo::sensors::{self, Input, SensorBoard};
+use pid_rust_demo::sensors::{self, Input, SensorBoard, SensorId};
 use plot::build_path;
 use slint::{Model, ModelRc, SharedString, VecModel};
 use stats_page::{run_stats, stat_rows, LatestStats, CPU_HISTORY_LEN, STATS_PAGE};
@@ -410,6 +411,8 @@ fn start_screen_updates(
     // The CPU graph's history, owned by the timer closure. It is the only
     // code that touches it, so it needs no lock.
     let mut cpu_history: VecDeque<f64> = VecDeque::with_capacity(CPU_HISTORY_LEN);
+    // Notices new flow pulses, for the blinking dot (source.rs).
+    let mut flow_activity = source::FlowActivity::default();
 
     let timer = slint::Timer::default();
     timer.start(
@@ -421,7 +424,27 @@ fn start_screen_updates(
             // Update only the cards that changed. Replacing the whole list
             // would rebuild every card, and a finger on a switch would
             // lose its press.
-            update_rows(&sensor_model, sensor_rows(&board));
+            // Real or simulated? The badge above the big readout, and the
+            // flow sensor's blinking dot.
+            let input = shared.lock().unwrap().settings.input;
+            let badge = source::badge(input, &board);
+            window.set_source_kind(badge.kind);
+            window.set_source_text(badge.text.into());
+            let flow_pulse = flow_activity.update(&board);
+            // `matches!` is true when the value fits the pattern: here,
+            // when the flow sensor is the controller input.
+            let flow_is_input = matches!(
+                input,
+                Input::Sensor {
+                    sensor: SensorId::Flow,
+                    ..
+                }
+            );
+            window.set_source_pulse(flow_pulse && flow_is_input);
+
+            let mut rows = sensor_rows(&board);
+            rows[SensorId::Flow as usize].activity = flow_pulse;
+            update_rows(&sensor_model, rows);
             update_rows(&output_model, output_rows(&output_board));
             update_stats_page(&window, &latest_stats, &stats_model, &mut cpu_history);
         },

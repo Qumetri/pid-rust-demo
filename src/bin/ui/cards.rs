@@ -64,6 +64,8 @@ pub fn sensor_rows(board: &SensorBoard) -> Vec<DeviceRow> {
                 enabled: status.enabled,
                 // A tap on the card lights this device on the pin map.
                 pins_device: Device::for_sensor(info.id).id(),
+                // Set by the screen timer for the flow sensor (source.rs).
+                activity: false,
             }
         })
         .collect()
@@ -95,6 +97,7 @@ pub fn output_rows(board: &OutputBoard) -> Vec<DeviceRow> {
                 has_switch: false,
                 enabled: state.active,
                 pins_device: Device::for_output(info.id).id(),
+                activity: false,
             }
         })
         .collect()

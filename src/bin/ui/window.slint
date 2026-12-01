@@ -53,6 +53,9 @@ export struct DeviceRow {
     enabled: bool,
     // Which device's pins a tap on the card lights (ids from src/pins.rs).
     pins-device: int,
+    // True for a moment whenever the real flow sensor sends new pulses:
+    // the status dot flashes (source.rs).
+    activity: bool,
 }
 
 // One line on the Stats page: a section heading, or a label and a
@@ -172,9 +175,13 @@ component DeviceCard inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
+                        // Grows and gets a ring while pulses arrive.
+                        width: root.device.activity ? 12px : 8px;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        border-width: root.device.activity ? 3px : 0px;
+                        border-color: Theme.good.with-alpha(0.35);
+                        animate width { duration: 90ms; }
                         background: root.device.health == 2 ? Theme.good
                             : root.device.health == 3 ? Theme.bad
                             : root.device.health == 1 ? Theme.warn
@@ -236,6 +243,55 @@ component StatLine inherits HorizontalLayout {
     }
 }
 
+// Where the measurement comes from, above the big readout (source.rs):
+//   kind 0  SIMULATED  grey outline: the model tank
+//   kind 1  LIVE       green: a real sensor with fresh readings
+//   kind 2  NO SIGNAL  red: a real sensor selected but not answering
+// `pulse` flashes the dot while the real flow sensor sees water.
+component SourceBadge inherits Rectangle {
+    in property <int> kind;
+    in property <string> text;
+    in property <bool> pulse;
+
+    property <color> tone: kind == 1 ? Theme.good : kind == 2 ? Theme.bad : Theme.muted;
+    height: 30px;
+    border-radius: 15px;
+    border-width: kind == 0 ? 1px : 0px;
+    border-color: Theme.line-strong;
+    // Real sensors get a filled badge, the simulator only an outline,
+    // so the two look different even at a glance from across the room.
+    background: kind == 0 ? transparent : tone.with-alpha(pulse ? 0.32 : 0.16);
+    animate background { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: pulse ? 14px : 10px;
+                height: self.width;
+                border-radius: self.width / 2;
+                // Simulator: a hollow ring. Real sensor: a solid dot.
+                background: kind == 0 ? transparent : tone;
+                border-width: kind == 0 ? 2px : 0px;
+                border-color: tone;
+                animate width { duration: 90ms; }
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: Theme.t-small;
+            font-weight: 700;
+            color: kind == 0 ? Theme.muted : tone;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "PID controller";
     preferred-width: 360px;
@@ -252,6 +308,12 @@ export component MainWindow inherits Window {
     in property <float> pv-value;
     in property <bool> pv-valid;
     in property <float> output-value;
+    // The badge above the readout: real sensor or simulator (source.rs).
+    in property <int> source-kind;
+    in property <string> source-text: "SIMULATED";
+    // True for a moment whenever the real flow sensor, as the input,
+    // sends pulses: the badge's dot flashes.
+    in property <bool> source-pulse;
     in property <[DeviceRow]> sensors;
     in property <[DeviceRow]> outputs;
     // Stats page: the lines, and the CPU graph as an SVG path.
@@ -315,6 +377,13 @@ export component MainWindow inherits Window {
             padding-bottom: 6px;
             spacing: 6px;
             vertical-stretch: 1;
+
+            // Real sensor or simulator? Always visible above the readout.
+            SourceBadge {
+                kind: root.source-kind;
+                text: root.source-text;
+                pulse: root.source-pulse;
+            }
 
             // Live reading: the measurement large, setpoint and output small
             HorizontalLayout {
