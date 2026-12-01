@@ -334,6 +334,12 @@ fn run_sensor(info: &'static SensorInfo, board: SensorBoard) {
     // No driver until the sensor is enabled and opened successfully.
     let mut driver: Option<Box<dyn Driver>> = None;
     let mut next = Instant::now();
+    // Failed reads in a row. After `REOPEN_AFTER` of them we close and
+    // reopen the driver, so a sensor that was unplugged and plugged back
+    // in (an I2C chip wakes up reset, for example) starts working again
+    // without restarting the program.
+    let mut failures = 0;
+    const REOPEN_AFTER: u32 = 5;
 
     loop {
         let enabled = board.lock().unwrap()[index].enabled;
@@ -371,9 +377,17 @@ fn run_sensor(info: &'static SensorInfo, board: SensorBoard) {
                     status.values = values;
                     status.last_ok = Some(Instant::now());
                     status.error = None;
+                    failures = 0;
                 }
-                Err(error) => status.error = Some(error),
+                Err(error) => {
+                    status.error = Some(error);
+                    failures += 1;
+                }
             }
+        }
+        if failures >= REOPEN_AFTER {
+            driver = None; // reopened at the top of the next pass
+            failures = 0;
         }
 
         // Sleep until an absolute deadline, so the rate does not drift by

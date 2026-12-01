@@ -67,6 +67,13 @@ impl Driver for Mpu6050 {
         self.device.read_registers(ACCEL_XOUT_H, &mut raw)?;
         let word = |i: usize| i16::from_be_bytes([raw[i], raw[i + 1]]);
 
+        // A chip that lost power and came back is asleep again and reads
+        // all zeros. Real readings always see gravity, so treat that as
+        // an error; the sensor thread then reopens (and wakes) the chip.
+        if raw.iter().all(|&b| b == 0) {
+            return Err("MPU6050 asleep or reset: waking it".to_string());
+        }
+
         let values = summarise([word(0), word(2), word(4)], [word(8), word(10), word(12)]);
         Ok(values.to_vec())
     }
