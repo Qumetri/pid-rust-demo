@@ -378,6 +378,22 @@ export component MainWindow inherits Window {
             spacing: 6px;
             vertical-stretch: 1;
 
+            // Turku AMK logo (symbol and name) across the top. Two copies of
+            // the official logo: dark name on Raspberry's white, light name on
+            // Ember's black; the yellow star is the same in both.
+            HorizontalLayout {
+                padding-top: 2px;
+                padding-bottom: 4px;
+                Image {
+                    source: Theme.ember ? @image-url("images/turku-amk-light.png") : @image-url("images/turku-amk.png");
+                    height: 40px;
+                    image-fit: contain;
+                    horizontal-alignment: left;
+                    accessible-role: image;
+                    accessible-label: "Turku AMK";
+                }
+            }
+
             // Real sensor or simulator? Always visible above the readout.
             SourceBadge {
                 kind: root.source-kind;
