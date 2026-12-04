@@ -30,10 +30,10 @@ import "fonts/Barlow-SemiBold.ttf";
 import "fonts/Barlow-Bold.ttf";
 
 import { Theme } from "theme.slint";
-import { TuneSlider, Segmented, Toggle, ToggleRow, Picker, Chip, Tab, SchemeButton } from "widgets.slint";
+import { TuneSlider, Segmented, Toggle, ToggleRow, Picker, Chip, Tab, SchemeButton, Entry } from "widgets.slint";
 import { PinMap, PinRow, PinInfo } from "pins.slint";
 
-export { Theme, PinRow, PinInfo }
+export { Theme, PinRow, PinInfo, Entry }
 
 // One card on the Sensors page, for a sensor or an output. `export`
 // makes Slint generate a matching Rust struct, `DeviceRow`.
@@ -329,6 +329,8 @@ export component MainWindow inherits Window {
     // Sensors page: the header picture and its filter buttons.
     in property <[PinRow]> pin-rows;
     in property <[DeviceChip]> device-chips;
+    // Sensors page: the keypad's card (last key pressed, or why not).
+    in property <DeviceRow> keypad-card;
 
     // --- Written by the UI, read by Rust when `settings-changed` fires.
     // Control page
@@ -364,6 +366,18 @@ export component MainWindow inherits Window {
     // Fractions of the plot height, for the tank and the grid lines.
     pure function y-of(value: float, height: length) -> length {
         height * (1 - max(0, min(1, value / root.pv-max))) * 0.96 + height * 0.02
+    }
+
+    // Keys from a computer keyboard go to the keypad entry (entry.rs), so
+    // the desktop window can be tested without the real keypad.
+    forward-focus: keys;
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if (Entry.key(event.text)) { return accept; }
+            return reject;
+        }
     }
 
     VerticalLayout {
@@ -547,6 +561,7 @@ export component MainWindow inherits Window {
                 }
             }
             TuneSlider {
+                field: 0;
                 label: "Setpoint";
                 note: root.pv-unit;
                 maximum: root.pv-max;
@@ -556,6 +571,7 @@ export component MainWindow inherits Window {
             }
             // Moves by itself in auto (showing the output), by hand in manual.
             TuneSlider {
+                field: 1;
                 label: "Output";
                 note: root.auto ? "from the PID" : "by hand";
                 enabled: !root.auto;
@@ -566,6 +582,7 @@ export component MainWindow inherits Window {
                 changed => { root.settings-changed(); }
             }
             TuneSlider {
+                field: 2;
                 label: "Disturbance";
                 decimals: 0;
                 scale: 100;
@@ -608,6 +625,7 @@ export component MainWindow inherits Window {
                     selected => { root.settings-changed(); }
                 }
                 TuneSlider {
+                    field: 3;
                     label: "Kp";
                     note: "proportional";
                     maximum: 1;
@@ -616,6 +634,7 @@ export component MainWindow inherits Window {
                 }
                 // Ki is used in PI and PID, Kd in PD and PID.
                 TuneSlider {
+                    field: 4;
                     label: "Ki";
                     note: root.mode-index == 1 || root.mode-index == 3 ? "integral" : "off in this mode";
                     enabled: root.mode-index == 1 || root.mode-index == 3;
@@ -624,6 +643,7 @@ export component MainWindow inherits Window {
                     changed => { root.settings-changed(); }
                 }
                 TuneSlider {
+                    field: 5;
                     label: "Kd";
                     note: root.mode-index >= 2 ? "derivative" : "off in this mode";
                     enabled: root.mode-index >= 2;
@@ -656,6 +676,7 @@ export component MainWindow inherits Window {
                     toggled => { root.settings-changed(); }
                 }
                 TuneSlider {
+                    field: 6;
                     label: "D filter";
                     note: "smoothing";
                     maximum: 2;
@@ -667,6 +688,7 @@ export component MainWindow inherits Window {
 
                 Heading { text: "Output limits"; }
                 TuneSlider {
+                    field: 7;
                     label: "Minimum";
                     decimals: 0;
                     scale: 100;
@@ -675,6 +697,7 @@ export component MainWindow inherits Window {
                     changed => { root.settings-changed(); }
                 }
                 TuneSlider {
+                    field: 8;
                     label: "Maximum";
                     decimals: 0;
                     scale: 100;
@@ -726,6 +749,10 @@ export component MainWindow inherits Window {
                     device: device;
                     toggled(on) => { root.sensor-toggled(i, on); }
                     show-pins => { sensors-page.show-pins(device.pins-device); }
+                }
+                DeviceCard {
+                    device: root.keypad-card;
+                    show-pins => { sensors-page.show-pins(root.keypad-card.pins-device); }
                 }
 
                 Heading { text: "Outputs"; }
@@ -799,7 +826,7 @@ export component MainWindow inherits Window {
                 }
                 for note in [
                     "Pin 1 is the square pad.",
-                    "Ringed pins are planned: the buttons, keypad and e-stop sense have no code yet.",
+                    "Ringed pins are planned: the buttons and e-stop sense have no code yet.",
                     "Flow pulses need a 10 k / 20 k divider: the sensor swings to 5 V.",
                     "Ultrasonic Echo is safe only with the sensor on 3.3 V.",
                     "GPIO14 and 15 carry the serial console; GPIO21 is spare.",
@@ -860,22 +887,22 @@ export component MainWindow inherits Window {
             Tab {
                 text: "Control";
                 active: root.page == 0;
-                clicked => { root.page = 0; root.page-changed(0); }
+                clicked => { Entry.field = -1; root.page = 0; root.page-changed(0); }
             }
             Tab {
                 text: "Tuning";
                 active: root.page == 1;
-                clicked => { root.page = 1; root.page-changed(1); }
+                clicked => { Entry.field = -1; root.page = 1; root.page-changed(1); }
             }
             Tab {
                 text: "Sensors";
                 active: root.page == 2;
-                clicked => { root.page = 2; root.page-changed(2); }
+                clicked => { Entry.field = -1; root.page = 2; root.page-changed(2); }
             }
             Tab {
                 text: "Stats";
                 active: root.page == 3;
-                clicked => { root.page = 3; root.page-changed(3); }
+                clicked => { Entry.field = -1; root.page = 3; root.page-changed(3); }
             }
             SchemeButton { }
         }

@@ -54,7 +54,7 @@ it must correct.
 | MCP4725 DAC | output | **Controller output** for external use: 0–3.3 V analogue | driver (I2C on) |
 | E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it and show it | planned |
 | 6 normally closed buttons | input | Physical shortcuts: auto/manual, setpoint up/down, page, start/stop | planned |
-| 3×4 keypad (0–9, `*`, `#`) | input | Number entry for setpoint, gains and limits, alongside the sliders | planned |
+| 3×4 keypad (0–9, `*`, `#`) | input | Number entry for setpoint, gains and limits, alongside the sliders | driver (`src/keypad.rs`), untested on the real keypad |
 | Fan 5 V | output | Enclosure cooling: always on from 5 V, or switched by a transistor from the DHT-22 temperature | planned |
 | On/off switch, fuses, AC parts, HDR-15-5/HDR-60-5, DC-to-USB | power | No signal to the Pi | n/a |
 | Touch Display 2 | UI | Screen and touch, on DSI | working |
@@ -98,8 +98,8 @@ GPIO14/15 are left free because `cmdline.txt` runs the serial console on them (`
 | 13 | 33 | PWM1 → VMA409 ENB (pump B) | Hardware PWM, 1 kHz |
 | 22 | 15 | E-stop sense (planned) | Second contact on the e-stop, pull-up |
 | 5, 6, 16, 26, 25, 27 | 29, 31, 36, 37, 22, 13 | 6 buttons (planned) | NC contact to GND, internal pull-up: a broken wire reads as "pressed", which is fail-safe |
-| 10, 9, 11, 8 | 19, 21, 23, 24 | Keypad rows 1–4 (planned) | Inputs with internal pull-up. SPI is off, so 7–11 are free |
-| 7, 19, 20 | 26, 35, 38 | Keypad columns 1–3 (planned) | Outputs, driven low one at a time |
+| 10, 9, 11, 8 | 19, 21, 23, 24 | Keypad rows 1–4 | Inputs with internal pull-up. SPI is off, so 7–11 are free |
+| 7, 19, 20 | 26, 35, 38 | Keypad columns 1–3 | Open-drain outputs, pulled low one at a time |
 | 18, 21 | 12, 40 | spare | GPIO18 can do hardware PWM (a switched fan, say) |
 
 VMA409 direction inputs are wired fixed (IN1 and IN3 to 3.3 V, IN2 and IN4 to GND): the pumps only run one way, and
@@ -118,6 +118,18 @@ which needs 7 (4 rows, 3 columns). That uses 22 of the 24 free GPIOs and leaves 
 time, with the other columns left floating, and reads the four rows, which the Pi's pull-ups hold high. A row that reads low means the
 key at that row and column is pressed. Scanning all three columns takes well under a millisecond, so every 20 ms is
 plenty, and a key must read the same twice in a row to count (debouncing).
+
+**Using it:** tap the value at the right end of a slider row (setpoint, output, disturbance, gains, D filter, output
+limits). It gets a frame; type the number and press `#` to set it. `*` is the decimal point; a second `*` clears what
+was typed. With nothing tapped, typing on the Control page goes to the setpoint. A value outside the slider's range is
+set to the nearest end; percentages are typed as 0–100. Changing page, or tapping the value again, cancels. The
+Sensors page has a Keypad card showing the last key pressed, for checking the wiring. On a computer, the keyboard
+does the same (`.` for `*`, Enter for `#`, Backspace, Escape). Code: `src/keypad.rs` (scanning) and
+`src/bin/ui/entry.rs` (typing).
+
+The columns are open-drain: "off" lets the wire float instead of driving it high, so two keys held together cannot
+short a high column to a low one. SPI must stay off, or the SPI driver holds GPIO7–11 and the card says the pins are
+busy.
 
 **Keypad pin order:** the order of the keypad's 7 pins is not printed on it and differs between makers. Check it with a
 multimeter in continuity mode: hold a key and find the two pins that connect. For example, "1" joins row 1 and
@@ -179,8 +191,7 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Cascade mode:** level controller → flow setpoint → flow controller → pump. Both sensors and pump A must work
   first.
 - **Feedforward:** level PID plus a correction from the measured flow of pump B.
-- **E-stop sense, buttons and keypad:** drivers for the planned pins above. The keypad edits the selected value
-  (setpoint, gain, limit) next to its slider: digits, `*` for the decimal point or backspace, `#` to confirm.
+- **E-stop sense and buttons:** drivers for the planned pins above.
 - **Calibration settings** on screen, saved as profiles in TOML:
   - ultrasonic mounting height (now fixed at 40 cm);
   - flow pulses per litre (now 450, not verified for the WPSE470);

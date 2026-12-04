@@ -21,7 +21,8 @@
 //!                  and pins.slint next to it)
 //!   control.rs     settings, samples and the control loop
 //!   plot.rs        turns values into plot lines
-//!   cards.rs       the sensor and output cards
+//!   cards.rs       the sensor, keypad and output cards
+//!   entry.rs       typing values with the keypad (0-9, * point, # set)
 //!   stats_page.rs  the Stats page and its thread
 //!
 //! Two colour schemes, switched with the round button next to the tabs:
@@ -38,18 +39,21 @@
 //!     +-- drives the real outputs, state --> OutputBoard
 //!
 //!   stats thread (asleep unless the Stats page is open) --> LatestStats
+//!   keypad thread --- key presses ---> KeyQueue (emptied by the timer)
 //!
 //! Every arrow goes through a shared, lock-protected value.
 
 // `mod` declares the other files in this folder as parts of this program.
 mod cards;
 mod control;
+mod entry;
 mod plot;
 mod source;
 mod stats_page;
 
-use cards::{output_rows, sensor_rows, update_rows};
+use cards::{keypad_row, output_rows, sensor_rows, update_rows};
 use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN};
+use pid_rust_demo::keypad::{self, KeyQueue, KeypadStatus};
 use pid_rust_demo::outputs::{self, Output, OutputBoard};
 use pid_rust_demo::pid::{Action, Gains, Mode, Options};
 use pid_rust_demo::pins::{self, Device, Pin, HEADER};
@@ -69,7 +73,7 @@ use std::time::Duration;
 // generates the Rust types `MainWindow`, `DeviceRow`, `StatRow`, the pin
 // map's `PinRow`, `PinInfo` and `DeviceChip`, and the `Theme` global.
 slint::slint! {
-    export { MainWindow, DeviceRow, StatRow, PinRow, PinInfo, DeviceChip, Theme } from "window.slint";
+    export { MainWindow, DeviceRow, StatRow, PinRow, PinInfo, DeviceChip, Theme, Entry } from "window.slint";
 }
 
 /// `main` can return a Result. If creating the window fails, the `?`
@@ -99,6 +103,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let board = sensors::new_board();
     sensors::start(&board);
     let output_board = outputs::new_board();
+    // The keypad thread scans the keys and queues each press.
+    let key_queue = keypad::new_queue();
+    let keypad_status = keypad::new_status();
+    keypad::start(&key_queue, &keypad_status);
 
     let window = MainWindow::new()?;
     // `is_ok_and` is true only when the variable exists and the test
@@ -110,13 +118,20 @@ fn main() -> Result<(), slint::PlatformError> {
     connect_pin_map(&window);
     connect_settings(&window, &shared, inputs, output_choices);
     connect_sensor_switches(&window, &board);
+    let editor = entry::SharedEditor::default();
+    entry::connect(&window, &editor);
     let latest_stats = start_stats(&window);
     start_control_thread(&shared, &board, &output_board, initial);
 
     // The timer must live as long as the window: dropping it stops it.
     // `let _timer = ...` keeps it until the end of `main`. (A bare
     // `let _ = ...` would drop it immediately.)
-    let _timer = start_screen_updates(&window, &shared, &board, &output_board, &latest_stats);
+    let keys = Keys {
+        queue: key_queue,
+        status: keypad_status,
+        editor,
+    };
+    let _timer = start_screen_updates(&window, &shared, &board, &output_board, &latest_stats, keys);
 
     // Show the window and process touches until it is closed.
     window.run()
@@ -378,6 +393,14 @@ fn start_control_thread(
         .expect("could not start control thread");
 }
 
+/// What the screen timer needs for the keypad: the presses waiting, the
+/// scanner's state for its card, and the value being typed.
+struct Keys {
+    queue: KeyQueue,
+    status: KeypadStatus,
+    editor: entry::SharedEditor,
+}
+
 /// Control thread -> UI: a timer on the UI thread that redraws the screen
 /// about 30 times per second. Returns the timer, which must be kept alive.
 ///
@@ -391,6 +414,7 @@ fn start_screen_updates(
     board: &SensorBoard,
     output_board: &OutputBoard,
     latest_stats: &LatestStats,
+    keys: Keys,
 ) -> slint::Timer {
     // Lists for the Sensors and Stats pages. We keep an `Rc` (a
     // single-thread shared pointer) to each, so the timer can update rows
@@ -420,6 +444,12 @@ fn start_screen_updates(
         Duration::from_millis(33),
         move || {
             let window = window_weak.unwrap();
+            // Keypad presses since the last tick. Take them all out first,
+            // so the scanner thread is never kept waiting on the lock.
+            let pressed: Vec<char> = keys.queue.lock().unwrap().drain(..).collect();
+            for key in pressed {
+                entry::press(&window, &keys.editor, key);
+            }
             update_control_page(&window, &shared, &output_board);
             // Update only the cards that changed. Replacing the whole list
             // would rebuild every card, and a finger on a switch would
@@ -446,6 +476,10 @@ fn start_screen_updates(
             rows[SensorId::Flow as usize].activity = flow_pulse;
             update_rows(&sensor_model, rows);
             update_rows(&output_model, output_rows(&output_board));
+            let keypad_card = keypad_row(&keys.status);
+            if window.get_keypad_card() != keypad_card {
+                window.set_keypad_card(keypad_card);
+            }
             update_stats_page(&window, &latest_stats, &stats_model, &mut cpu_history);
         },
     );

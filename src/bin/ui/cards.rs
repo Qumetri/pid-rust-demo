@@ -2,8 +2,9 @@
 //! from the live state on the sensor and output boards.
 
 use crate::DeviceRow;
+use pid_rust_demo::keypad::{self, KeypadStatus};
 use pid_rust_demo::outputs::{OutputBoard, OUTPUTS};
-use pid_rust_demo::pins::Device;
+use pid_rust_demo::pins::{Device, HEADER};
 use pid_rust_demo::sensors::{Health, SensorBoard, SensorInfo, SENSORS};
 use slint::{Model, VecModel};
 
@@ -103,6 +104,63 @@ pub fn output_rows(board: &OutputBoard) -> Vec<DeviceRow> {
         .collect()
 }
 
+/// The keypad's card: whether scanning works, and the last key pressed
+/// (press any key to test the wiring).
+pub fn keypad_row(status: &KeypadStatus) -> DeviceRow {
+    let state = status.lock().unwrap().clone();
+    let (health, text) = match (&state.error, state.running) {
+        (Some(error), _) => (3, error.clone()),
+        (None, true) => (2, "OK".to_string()),
+        (None, false) => (1, "Starting".to_string()),
+    };
+    let reading = match state.last_key {
+        Some((key, at)) => format!("Last key {key}, {:.0} s ago", at.elapsed().as_secs_f64()),
+        None if state.running => "Press a key to test".to_string(),
+        None => String::new(),
+    };
+    DeviceRow {
+        name: "Keypad 3×4".into(),
+        wiring: format!(
+            "Rows {}; columns {}",
+            line_list(&keypad::ROW_LINES),
+            line_list(&keypad::COL_LINES)
+        )
+        .into(),
+        role: "Tap a value, type it, # sets it, * is the point".into(),
+        reading: reading.into(),
+        status: text.into(),
+        health,
+        has_switch: false,
+        enabled: state.running,
+        pins_device: Device::Keypad.id(),
+        activity: false,
+    }
+}
+
+/// "GPIO7, 19, 20 (pins 26, 35, 38)": GPIO names and their header pins.
+fn line_list(lines: &[&str]) -> String {
+    let numbers: Vec<String> = lines
+        .iter()
+        .map(|name| match HEADER.iter().find(|p| p.name == *name) {
+            Some(pin) => pin.number.to_string(),
+            None => "?".to_string(),
+        })
+        .collect();
+    let names: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        // "GPIO7, 19, 20": the prefix only on the first.
+        .map(|(i, name)| {
+            if i == 0 {
+                *name
+            } else {
+                name.trim_start_matches("GPIO")
+            }
+        })
+        .collect();
+    format!("{} (pins {})", names.join(", "), numbers.join(", "))
+}
+
 /// "Distance 23.4 cm\nLevel 16.6 cm": one line per signal.
 pub fn format_reading(info: &SensorInfo, values: &[f64]) -> String {
     info.signals
@@ -123,6 +181,14 @@ pub fn format_reading(info: &SensorInfo, values: &[f64]) -> String {
 mod tests {
     use super::*;
     use pid_rust_demo::sensors;
+
+    #[test]
+    fn keypad_wiring_names_gpios_and_pins() {
+        assert_eq!(
+            line_list(&keypad::COL_LINES),
+            "GPIO7, 19, 20 (pins 26, 35, 38)"
+        );
+    }
 
     #[test]
     fn reading_has_one_line_per_signal() {

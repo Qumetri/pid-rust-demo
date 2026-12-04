@@ -9,6 +9,7 @@
 //! and visible to its users.
 
 pub mod hw;
+pub mod keypad;
 pub mod outputs;
 pub mod pid;
 pub mod pins;

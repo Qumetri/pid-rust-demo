@@ -165,7 +165,8 @@ directly instead of going through a window manager.
 - **Touch rotation is unverified.** It is not known whether touch follows the display rotation automatically. If it
   does not, the panel overlay accepts touch-axis swap and invert options. *Verified for portrait: touch matches the
   display with no settings. Landscape is still untested.*
-- **There is no on-screen keyboard.** Gains and setpoints need a numeric pad drawn in Slint, or the physical keypad.
+- **There is no on-screen keyboard.** Gains and setpoints are typed on the physical 3×4 keypad (tap the value first;
+  see [`IO-MAP.md`](IO-MAP.md)), or set with the sliders.
 - **The pixels are small: about 290 per inch.** Run Slint with a scale factor of about 2, which gives a working area of
   roughly 360 × 640 logical pixels (640 × 360 in landscape). That fits one plot and a row of controls per page, so
   plan several simple pages rather than one dense screen:
@@ -191,7 +192,7 @@ directly instead of going through a window manager.
 | RCWL-1601 ultrasonic | `hc-sr04` 0.1.2 exists (same protocol) | n/a | Plan: write our own (trigger pulse, time the echo with kernel GPIO edge timestamps) |
 | YF-S401 flow sensor | none needed | n/a | Count pulses per second |
 | VMA409 motor driver | none needed | n/a | One PWM pin and two direction pins per motor |
-| Keypad | `keypad` 0.2.2 (2022) | 0.2 | Row and column scanning, easy to write by hand |
+| Keypad | `keypad` 0.2.2 (2022) | 0.2 | Not used: our own scanner on `gpiocdev` (`src/keypad.rs`) |
 | UI | `slint` 1.19.1 | n/a | Has `backend-linuxkms-noseat` |
 | Web | `axum` 0.8.9, `tokio` 1.54 | n/a | Web page only |
 | Config | `serde` 1.0, `toml` 1.2 | n/a | Profiles and settings |
@@ -350,4 +351,5 @@ flowchart TB
 
 - Kernel lines in `config.txt` for I2C, the DHT driver and PWM (waiting for approval).
 - Testing every driver on the real parts.
-- Cascade and feedforward modes; e-stop sense, buttons and keypad; on-screen calibration; saved profiles; watchdog.
+- Cascade and feedforward modes; e-stop sense and buttons; on-screen calibration; saved profiles; watchdog.
+- The keypad on the real part (code done: check the pin order, then each key on the Sensors page card).

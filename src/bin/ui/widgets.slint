@@ -7,6 +7,19 @@
 
 import { Theme } from "theme.slint";
 
+// Typing a value with the keypad (entry.rs). A tap on a slider's value
+// calls `request` with the slider's field number and range; Rust then
+// keeps `field` (the slider being typed into, -1 for none) and `text`
+// (what was typed so far) up to date. Setting `field` to -1 cancels.
+export global Entry {
+    in-out property <int> field: -1;
+    in-out property <string> text;
+    // field, minimum, maximum, scale, decimals
+    callback request(int, float, float, float, int);
+    // A key from the computer keyboard; true if it was used.
+    callback key(string) -> bool;
+}
+
 // A slider row: name on the left, track in the middle, value on the right.
 // Same properties as the old LabeledSlider, plus `note` under the name.
 export component TuneSlider inherits Rectangle {
@@ -20,11 +33,17 @@ export component TuneSlider inherits Rectangle {
     // `scale` multiplies the shown value: 100 shows 0..1 as 0..100 %.
     in property <float> scale: 1;
     in property <bool> enabled: true;
+    // The keypad's number for this value (entry.rs); -1: not typeable.
+    in property <int> field: -1;
     // `in-out` = both the Rust code and this component may change it.
     in-out property <float> value;
     callback changed();
 
-    height: root.note == "" ? Theme.touch : 50px;
+    // True while the keypad types into this row.
+    property <bool> editing: root.field >= 0 && Entry.field == root.field;
+    // Rows with a field keep room for the hint line, so the page does not
+    // jump when typing starts.
+    height: root.note == "" && root.field < 0 ? Theme.touch : 50px;
     // A disabled slider is drawn in quiet colours (not faded: fading
     // would let the track show through the handle).
     property <color> tone: root.enabled ? Theme.accent : Theme.line-strong;
@@ -50,10 +69,12 @@ export component TuneSlider inherits Rectangle {
                 color: root.enabled ? Theme.ink : Theme.muted;
                 overflow: elide;
             }
-            if root.note != "": Text {
-                text: root.note;
+            if root.note != "" || root.editing: Text {
+                text: !root.editing ? root.note
+                    : root.decimals > 0 ? "* point  # set" : "# set";
                 font-size: Theme.t-tiny;
-                color: Theme.muted;
+                font-weight: root.editing ? 700 : 400;
+                color: root.editing ? Theme.accent : Theme.muted;
                 overflow: elide;
             }
         }
@@ -97,14 +118,37 @@ export component TuneSlider inherits Rectangle {
                 }
             }
         }
-        Text {
-            width: 52px;
-            text: (root.value * root.scale).to-fixed(root.decimals) + root.suffix;
-            font-size: Theme.t-body;
-            font-weight: 600;
-            color: root.enabled ? Theme.accent : Theme.muted;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+        // The value. Rows with a field have a thin frame around it: tap
+        // to type a number with the keypad. While typing it shows the
+        // typed text and a cursor.
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 60px;
+                height: 36px;
+                border-radius: 8px;
+                border-width: root.field >= 0 && root.enabled ? (root.editing ? 2px : 1px) : 0px;
+                border-color: root.editing ? Theme.accent : Theme.line;
+                background: root.editing ? Theme.accent-soft : Colors.transparent;
+                animate background, border-color { duration: 120ms; }
+                Text {
+                    x: 0;
+                    width: parent.width - 7px;
+                    text: root.editing ? Entry.text + "_"
+                        : (root.value * root.scale).to-fixed(root.decimals) + root.suffix;
+                    font-size: Theme.t-body;
+                    font-weight: 600;
+                    color: root.editing ? Theme.ink : root.enabled ? Theme.accent : Theme.muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    enabled: root.enabled && root.field >= 0;
+                    clicked => {
+                        Entry.request(root.field, root.minimum, root.maximum, root.scale, root.decimals);
+                    }
+                }
+            }
         }
     }
 }

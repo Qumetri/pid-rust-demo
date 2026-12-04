@@ -193,14 +193,14 @@ pub const HEADER: [Pin; 40] = [
     pin(16, "GPIO23", "Ultrasonic Trig", Signal, &[Ultrasonic]),
     pin(17, "3V3", "DAC, IMU", Power3v3, &[I2c]),
     pin(18, "GPIO24", "Ultrasonic Echo", Signal, &[Ultrasonic]),
-    planned(19, "GPIO10", "Keypad row 1", &[Keypad]),
+    pin(19, "GPIO10", "Keypad row 1", Signal, &[Keypad]),
     pin(20, "GND", "", Ground, &[]),
-    planned(21, "GPIO9", "Keypad row 2", &[Keypad]),
+    pin(21, "GPIO9", "Keypad row 2", Signal, &[Keypad]),
     planned(22, "GPIO25", "Button", &[Buttons]),
-    planned(23, "GPIO11", "Keypad row 3", &[Keypad]),
-    planned(24, "GPIO8", "Keypad row 4", &[Keypad]),
+    pin(23, "GPIO11", "Keypad row 3", Signal, &[Keypad]),
+    pin(24, "GPIO8", "Keypad row 4", Signal, &[Keypad]),
     pin(25, "GND", "", Ground, &[]),
-    planned(26, "GPIO7", "Keypad column 1", &[Keypad]),
+    pin(26, "GPIO7", "Keypad column 1", Signal, &[Keypad]),
     pin(27, "ID_SD", "HAT ID", Reserved, &[]),
     pin(28, "ID_SC", "HAT ID", Reserved, &[]),
     planned(29, "GPIO5", "Button", &[Buttons]),
@@ -209,10 +209,10 @@ pub const HEADER: [Pin; 40] = [
     pin(32, "GPIO12", "Pump A PWM", Signal, &[PumpA]),
     pin(33, "GPIO13", "Pump B PWM", Signal, &[PumpB]),
     pin(34, "GND", "", Ground, &[]),
-    planned(35, "GPIO19", "Keypad column 2", &[Keypad]),
+    pin(35, "GPIO19", "Keypad column 2", Signal, &[Keypad]),
     planned(36, "GPIO16", "Button", &[Buttons]),
     planned(37, "GPIO26", "Button", &[Buttons]),
-    planned(38, "GPIO20", "Keypad column 3", &[Keypad]),
+    pin(38, "GPIO20", "Keypad column 3", Signal, &[Keypad]),
     pin(39, "GND", "", Ground, &[]),
     pin(40, "GPIO21", "Spare", Free, &[]),
 ];
@@ -226,6 +226,7 @@ pub fn lit(pin: &Pin, selected: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keypad;
     use crate::sensors::{flow, ultrasonic};
 
     /// The pin a GPIO name is on, for the tests below.
@@ -277,6 +278,9 @@ mod tests {
             .devices
             .contains(&Ultrasonic));
         assert!(pin_named(flow::FLOW_LINE).devices.contains(&Flow));
+        for line in keypad::ROW_LINES.iter().chain(&keypad::COL_LINES) {
+            assert!(pin_named(line).devices.contains(&Keypad), "{line}");
+        }
     }
 
     #[test]
