@@ -1,5 +1,7 @@
 # pid-rust-demo
 
+> **Continuing the work?** Start with the latest handoff: [`docs/PROJECT-NOTES.md` §12](docs/PROJECT-NOTES.md#12-handoff-8-december-2026-pumps-buttons-external-port).
+
 A PID controller for a **Raspberry Pi 4 with the Touch Display 2**, written in Rust. It started as a small project for
 learning the language and now runs the real touchscreen:
 
@@ -64,8 +66,11 @@ for drawing, and only the UI thread touches the screen.
 |---|---|
 | **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, disturbance, and the choice of input (simulated tank, ultrasonic level, flow) and output (simulation only, pump A, DAC) |
 | **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits |
-| **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet) |
+| **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet). **Current / Suggested** switches between today's wiring and the suggested plan with an external sensor port |
 | **Stats** | CPU (with a 60 s graph), memory, SD card, Ethernet/Wi-Fi, and power: under-voltage, throttling, core voltage, supply limits. It samples once a second, **only while the page is open** |
+
+The five buttons under the screen work too: **Settings** goes to the next page, **Kp / Ki / Kd** open that gain for the
+keypad (type, `#` sets), and **Reset** cancels typing or restores the starting tuning (F1–F5 on a computer).
 
 The round button next to the tabs switches the colour scheme; `PID_THEME=ember` starts in Ember. The pin map is drawn
 from `src/pins.rs`, the same plan as `docs/IO-MAP.md`; its tests check that no GPIO has two jobs, that PWM is only on
@@ -157,7 +162,7 @@ Start at the top. Each file builds on the ones before it.
 | Layout, slider ranges | `src/bin/ui/window.slint` |
 | Colour schemes, type sizes, spacing | `src/bin/ui/theme.slint` |
 | Sliders, switches, drop-downs, tabs | `src/bin/ui/widgets.slint` |
-| The pin plan shown on the Sensors page | `HEADER` in `src/pins.rs` (keep `docs/IO-MAP.md` and `pinout.svg` in step) |
+| The pin plan shown on the Sensors page | `HEADER` (current) and `SUGGESTED` in `src/pins.rs`; then `UPDATE_PINOUT=1 cargo test --lib pinout` redraws `docs/images/pinout*.svg`, and update `docs/IO-MAP.md` |
 | Stats warning thresholds | `stat_rows` in `src/bin/ui/stats_page.rs` |
 | The simulated tank | `WaterTank::new` in `src/plant.rs` |
 | Adding a sensor | the steps at the top of `src/sensors/mod.rs` |

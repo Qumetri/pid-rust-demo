@@ -49,6 +49,10 @@ pub struct Shared {
     /// A double-ended queue: new samples are pushed at the back and old
     /// ones removed from the front, both cheaply.
     pub history: VecDeque<Sample>,
+    /// Set by the UI (the Reset button) to clear the controller's memory:
+    /// the integral and the derivative history. The control thread clears
+    /// the flag when it has done so.
+    pub reset_controller: bool,
 }
 
 /// The type both threads hold.
@@ -90,17 +94,21 @@ pub fn run_control_loop(
 
     loop {
         // Take a copy of the settings. Settings is `Copy`, so reading the
-        // field copies the value out; the temporary guard is dropped at
-        // the end of this statement and the mutex is free again before
-        // any maths.
-        let settings = shared.lock().unwrap().settings;
+        // field copies the value out; the guard is dropped at the end of
+        // the block and the mutex is free again before any maths.
+        let (settings, reset) = {
+            let mut guard = shared.lock().unwrap();
+            // `mem::take` reads the flag and leaves `false` behind.
+            (guard.settings, std::mem::take(&mut guard.reset_controller))
+        };
         controller.set_mode(settings.mode);
         controller.set_gains(settings.gains);
         controller.set_options(settings.options);
         controller.set_limits(settings.out_min, settings.out_max);
 
-        // Bumpless input switching: start clean on the new signal.
-        if settings.input != last_input {
+        // The Reset button, or a new input (bumpless switching): start
+        // clean.
+        if reset || settings.input != last_input {
             controller.reset();
             last_input = settings.input;
         }

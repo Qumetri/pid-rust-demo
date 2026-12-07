@@ -8,10 +8,12 @@
 //! `pub mod` makes each file (or folder with a mod.rs) part of the library
 //! and visible to its users.
 
+pub mod buttons;
 pub mod hw;
 pub mod keypad;
 pub mod outputs;
 pub mod pid;
+pub mod pinout_svg;
 pub mod pins;
 pub mod plant;
 pub mod sensors;

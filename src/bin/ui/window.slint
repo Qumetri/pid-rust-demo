@@ -331,6 +331,8 @@ export component MainWindow inherits Window {
     in property <[DeviceChip]> device-chips;
     // Sensors page: the keypad's card (last key pressed, or why not).
     in property <DeviceRow> keypad-card;
+    // Sensors page: the panel buttons' card.
+    in property <DeviceRow> buttons-card;
 
     // --- Written by the UI, read by Rust when `settings-changed` fires.
     // Control page
@@ -359,6 +361,11 @@ export component MainWindow inherits Window {
     // Sensors page: which device's pins are lit (0 = all).
     in-out property <int> selected-device: 0;
     callback select-device(int);
+    // Sensors page: which pin plan the map shows (0 current, 1 suggested).
+    in-out property <int> pin-layout: 0;
+    callback select-layout(int);
+    // F1–F5 on a computer: the five buttons under the screen (panel.rs).
+    callback panel-button(int);
 
     // Which page is shown: 0 Control, 1 Tuning, 2 Sensors, 3 Stats.
     in-out property <int> page: 0;
@@ -375,6 +382,11 @@ export component MainWindow inherits Window {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
+            if (event.text == Key.F1) { root.panel-button(0); return accept; }
+            if (event.text == Key.F2) { root.panel-button(1); return accept; }
+            if (event.text == Key.F3) { root.panel-button(2); return accept; }
+            if (event.text == Key.F4) { root.panel-button(3); return accept; }
+            if (event.text == Key.F5) { root.panel-button(4); return accept; }
             if (Entry.key(event.text)) { return accept; }
             return reject;
         }
@@ -754,6 +766,10 @@ export component MainWindow inherits Window {
                     device: root.keypad-card;
                     show-pins => { sensors-page.show-pins(root.keypad-card.pins-device); }
                 }
+                DeviceCard {
+                    device: root.buttons-card;
+                    show-pins => { sensors-page.show-pins(root.buttons-card.pins-device); }
+                }
 
                 Heading { text: "Outputs"; }
                 for device in root.outputs: DeviceCard {
@@ -766,11 +782,16 @@ export component MainWindow inherits Window {
                     spacing: 2px;
                     Heading { text: "Pin map"; }
                     Text {
-                        text: "The 40-pin header as planned in docs/IO-MAP.md. Tap a part to light its pins.";
+                        text: "The 40-pin header (docs/IO-MAP.md). Current is today's wiring; Suggested adds an external sensor port. Tap a part to light its pins.";
                         font-size: Theme.t-small;
                         color: Theme.muted;
                         wrap: word-wrap;
                     }
+                }
+                Segmented {
+                    options: ["Current", "Suggested"];
+                    current <=> root.pin-layout;
+                    selected(index) => { root.select-layout(index); }
                 }
                 // Filter buttons in a strip that scrolls sideways.
                 Flickable {
@@ -824,12 +845,17 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { horizontal-stretch: 1; }
                 }
-                for note in [
+                for note in root.pin-layout == 0 ? [
                     "Pin 1 is the square pad.",
-                    "Ringed pins are planned: the buttons and e-stop sense have no code yet.",
+                    "Ringed pins are planned: the e-stop sense and a sixth button have no code yet.",
                     "Flow pulses need a 10 k / 20 k divider: the sensor swings to 5 V.",
                     "Ultrasonic Echo is safe only with the sensor on 3.3 V.",
                     "GPIO14 and 15 carry the serial console; GPIO21 is spare.",
+                ] : [
+                    "Suggested, not wired yet. Four fixed GPIOs (EXT1–EXT4) go through a 4-channel level shifter to one socket with 5 V and GND, so 5 V sensors plug in without dividers.",
+                    "EXT1 pulses (flow), EXT2 one-wire (DHT-22, DS18B20), EXT3 and EXT4 Trig and Echo (ultrasonic): today's flow and ultrasonic pins plus GPIO27, so the current wiring keeps working.",
+                    "The software would probe the port and show which sensor is plugged in (not written yet).",
+                    "Everything else is the same as in the current plan.",
                 ]: Text {
                     text: note;
                     font-size: Theme.t-small;

@@ -2,6 +2,7 @@
 //! from the live state on the sensor and output boards.
 
 use crate::DeviceRow;
+use pid_rust_demo::buttons::{self, ButtonStatus};
 use pid_rust_demo::keypad::{self, KeypadStatus};
 use pid_rust_demo::outputs::{OutputBoard, OUTPUTS};
 use pid_rust_demo::pins::{Device, HEADER};
@@ -137,6 +138,49 @@ pub fn keypad_row(status: &KeypadStatus) -> DeviceRow {
     }
 }
 
+/// The panel buttons' card: whether reading works, the last button
+/// pressed, and which buttons read high at rest (NO contact or not wired).
+pub fn buttons_row(status: &ButtonStatus) -> DeviceRow {
+    let state = status.lock().unwrap().clone();
+    let (health, text) = match (&state.error, state.running) {
+        (Some(error), _) => (3, error.clone()),
+        (None, true) => (2, "OK".to_string()),
+        (None, false) => (1, "Starting".to_string()),
+    };
+    let mut lines = Vec::new();
+    match state.last {
+        Some((button, at)) => lines.push(format!(
+            "Last button {}, {:.0} s ago",
+            button.name(),
+            at.elapsed().as_secs_f64()
+        )),
+        None if state.running => lines.push("Press a button to test".to_string()),
+        None => {}
+    }
+    if state.running && !state.open_at_rest.is_empty() {
+        let names: Vec<&str> = state.open_at_rest.iter().map(|b| b.name()).collect();
+        lines.push(format!("Open at rest (NO or loose): {}", names.join(", ")));
+    }
+    let wiring: Vec<String> = buttons::Button::ALL
+        .iter()
+        .zip(buttons::LINES)
+        .map(|(button, line)| format!("{} {}", button.name(), line_list(&[line])))
+        .collect();
+    DeviceRow {
+        name: "Panel buttons".into(),
+        wiring: format!("{}; other leg to GND", wiring.join(", ")).into(),
+        role: "Settings: next page. Kp/Ki/Kd: type that gain. Reset: cancel, or starting tuning"
+            .into(),
+        reading: lines.join("\n").into(),
+        status: text.into(),
+        health,
+        has_switch: false,
+        enabled: state.running,
+        pins_device: Device::Buttons.id(),
+        activity: false,
+    }
+}
+
 /// "GPIO7, 19, 20 (pins 26, 35, 38)": GPIO names and their header pins.
 fn line_list(lines: &[&str]) -> String {
     let numbers: Vec<String> = lines
@@ -158,7 +202,8 @@ fn line_list(lines: &[&str]) -> String {
             }
         })
         .collect();
-    format!("{} (pins {})", names.join(", "), numbers.join(", "))
+    let word = if numbers.len() == 1 { "pin" } else { "pins" };
+    format!("{} ({word} {})", names.join(", "), numbers.join(", "))
 }
 
 /// "Distance 23.4 cm\nLevel 16.6 cm": one line per signal.
@@ -188,6 +233,11 @@ mod tests {
             line_list(&keypad::COL_LINES),
             "GPIO7, 19, 20 (pins 26, 35, 38)"
         );
+    }
+
+    #[test]
+    fn button_wiring_names_each_gpio_and_pin() {
+        assert_eq!(line_list(&["GPIO5"]), "GPIO5 (pin 29)");
     }
 
     #[test]

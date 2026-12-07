@@ -28,11 +28,13 @@ use super::Driver;
 
 pub const FLOW_LINE: &str = "GPIO17";
 
-/// Pulses per litre. **Not verified for the WPSE470**: 450 (7.5 Hz per
-/// l/min) is the usual figure for this style of 1–30 l/min sensor, but no
-/// datasheet value was found. Calibrate: let exactly 1 litre through, read
-/// "Total" on the Sensors page, and replace this with 450 * total shown.
-pub const PULSES_PER_LITRE: f64 = 450.0;
+/// Pulses per litre. Sellers of the WPSE470 (1–30 l/min, 4.7–15 V) give
+/// about 3.33 ml per pulse, which is 300 pulses per litre (5 Hz per
+/// l/min). Until 8 December 2026 this was 450, a figure for other sensors.
+/// **Not verified on the rig.** Calibrate: pump exactly 1 litre into a
+/// measuring jug and read "Pulses" on the Sensors page: that count is the
+/// real value. Below about 1 l/min the turbine may not turn at all.
+pub const PULSES_PER_LITRE: f64 = 300.0;
 
 /// Pulse count and elapsed time to flow in l/min.
 pub fn pulses_to_flow_lpm(pulses: u32, seconds: f64) -> f64 {
@@ -146,8 +148,8 @@ mod tests {
 
     #[test]
     fn pulse_rate_converts_to_flow() {
-        // 450 pulses per litre: 7.5 pulses per second is 1 l/min.
-        assert!((pulses_to_flow_lpm(15, 2.0) - 1.0).abs() < 1e-9);
+        // 300 pulses per litre: 5 pulses per second is 1 l/min.
+        assert!((pulses_to_flow_lpm(10, 2.0) - 1.0).abs() < 1e-9);
         assert_eq!(pulses_to_flow_lpm(0, 0.5), 0.0);
         assert_eq!(pulses_to_flow_lpm(10, 0.0), 0.0);
     }

@@ -23,6 +23,8 @@
 //!   plot.rs        turns values into plot lines
 //!   cards.rs       the sensor, keypad and output cards
 //!   entry.rs       typing values with the keypad (0-9, * point, # set)
+//!   panel.rs       the buttons under the screen (Settings, Kp, Ki, Kd,
+//!                  Reset)
 //!   stats_page.rs  the Stats page and its thread
 //!
 //! Two colour schemes, switched with the round button next to the tabs:
@@ -40,6 +42,7 @@
 //!
 //!   stats thread (asleep unless the Stats page is open) --> LatestStats
 //!   keypad thread --- key presses ---> KeyQueue (emptied by the timer)
+//!   buttons thread -- button presses -> ButtonQueue (emptied by the timer)
 //!
 //! Every arrow goes through a shared, lock-protected value.
 
@@ -47,16 +50,18 @@
 mod cards;
 mod control;
 mod entry;
+mod panel;
 mod plot;
 mod source;
 mod stats_page;
 
-use cards::{keypad_row, output_rows, sensor_rows, update_rows};
+use cards::{buttons_row, keypad_row, output_rows, sensor_rows, update_rows};
 use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN};
+use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
 use pid_rust_demo::keypad::{self, KeyQueue, KeypadStatus};
 use pid_rust_demo::outputs::{self, Output, OutputBoard};
 use pid_rust_demo::pid::{Action, Gains, Mode, Options};
-use pid_rust_demo::pins::{self, Device, Pin, HEADER};
+use pid_rust_demo::pins::{self, Layout, Pin};
 use pid_rust_demo::sensors::{self, Input, SensorBoard, SensorId};
 use plot::build_path;
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -96,6 +101,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let shared: SharedState = Arc::new(Mutex::new(Shared {
         settings: initial,
         history: VecDeque::with_capacity(HISTORY_LEN),
+        reset_controller: false,
     }));
 
     // Start the sensor threads. They run whether or not a sensor is the
@@ -107,6 +113,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let key_queue = keypad::new_queue();
     let keypad_status = keypad::new_status();
     keypad::start(&key_queue, &keypad_status);
+    // The buttons under the screen, read the same way.
+    let button_queue = buttons::new_queue();
+    let button_status = buttons::new_status();
+    buttons::start(&button_queue, &button_status);
 
     let window = MainWindow::new()?;
     // `is_ok_and` is true only when the variable exists and the test
@@ -120,6 +130,12 @@ fn main() -> Result<(), slint::PlatformError> {
     connect_sensor_switches(&window, &board);
     let editor = entry::SharedEditor::default();
     entry::connect(&window, &editor);
+    let panel = Rc::new(panel::Panel {
+        editor: Rc::clone(&editor),
+        shared: Arc::clone(&shared),
+        defaults: initial,
+    });
+    connect_panel_keys(&window, &panel);
     let latest_stats = start_stats(&window);
     start_control_thread(&shared, &board, &output_board, initial);
 
@@ -130,6 +146,9 @@ fn main() -> Result<(), slint::PlatformError> {
         queue: key_queue,
         status: keypad_status,
         editor,
+        buttons: button_queue,
+        button_status,
+        panel,
     };
     let _timer = start_screen_updates(&window, &shared, &board, &output_board, &latest_stats, keys);
 
@@ -195,35 +214,62 @@ fn show_starting_values(
     window.set_output_names(ModelRc::new(VecModel::from(names)));
 }
 
-/// The header picture on the Sensors page and its filter buttons.
+/// The header picture on the Sensors page, its filter buttons, and the
+/// switch between today's pin plan and the suggested one.
 fn connect_pin_map(window: &MainWindow) {
-    // `Rc` is the single-threaded `Arc`: the window and the callback
-    // below both hold the same list.
-    let pin_model = Rc::new(VecModel::from(pin_rows(0)));
+    // `Rc` is the single-threaded `Arc`: the window and the callbacks
+    // below all hold the same list.
+    let pin_model = Rc::new(VecModel::from(pin_rows(Layout::Current, 0)));
     window.set_pin_rows(ModelRc::from(pin_model.clone()));
+    window.set_device_chips(ModelRc::new(VecModel::from(device_chips(Layout::Current))));
 
-    let chips: Vec<DeviceChip> = Device::ALL
-        .iter()
-        .map(|d| DeviceChip {
-            device: d.id(),
-            name: d.name().into(),
-        })
-        .collect();
-    window.set_device_chips(ModelRc::new(VecModel::from(chips)));
-
+    let model = Rc::clone(&pin_model);
+    let window_weak = window.as_weak();
     window.on_select_device(move |device| {
+        let layout = Layout::from_index(window_weak.unwrap().get_pin_layout());
         // Change the rows in place rather than replacing the list, so
         // the pins fade (the markup animates `opacity`) instead of being
         // rebuilt.
-        for (index, row) in pin_rows(device).into_iter().enumerate() {
+        for (index, row) in pin_rows(layout, device).into_iter().enumerate() {
+            model.set_row_data(index, row);
+        }
+    });
+
+    let window_weak = window.as_weak();
+    window.on_select_layout(move |index| {
+        let window = window_weak.unwrap();
+        let layout = Layout::from_index(index);
+        // A part that has no pins in this plan (the external port in
+        // today's plan) falls back to "All".
+        let selected = window.get_selected_device();
+        let selected = if layout.devices().iter().any(|d| d.id() == selected) {
+            selected
+        } else {
+            0
+        };
+        window.set_selected_device(selected);
+        window.set_device_chips(ModelRc::new(VecModel::from(device_chips(layout))));
+        for (index, row) in pin_rows(layout, selected).into_iter().enumerate() {
             pin_model.set_row_data(index, row);
         }
     });
 }
 
+/// One filter button per part that has pins in `layout`.
+fn device_chips(layout: Layout) -> Vec<DeviceChip> {
+    layout
+        .devices()
+        .iter()
+        .map(|d| DeviceChip {
+            device: d.id(),
+            name: d.name().into(),
+        })
+        .collect()
+}
+
 /// The header as 20 printed rows; `selected` (a device id, 0 for all)
 /// decides which pins are lit.
-fn pin_rows(selected: i32) -> Vec<PinRow> {
+fn pin_rows(layout: Layout, selected: i32) -> Vec<PinRow> {
     // A closure that converts one table entry into the screen's struct.
     let info = |pin: &Pin| PinInfo {
         number: pin.number as i32,
@@ -236,7 +282,8 @@ fn pin_rows(selected: i32) -> Vec<PinRow> {
         lit: pins::lit(pin, selected),
     };
     // `chunks(2)` walks the table two pins at a time: (1, 2), (3, 4), ...
-    HEADER
+    layout
+        .pins()
         .chunks(2)
         .map(|pair| PinRow {
             odd: info(&pair[0]),
@@ -393,12 +440,27 @@ fn start_control_thread(
         .expect("could not start control thread");
 }
 
-/// What the screen timer needs for the keypad: the presses waiting, the
-/// scanner's state for its card, and the value being typed.
+/// What the screen timer needs for the keypad and the panel buttons: the
+/// presses waiting, each driver's state for its card, and the value being
+/// typed.
 struct Keys {
     queue: KeyQueue,
     status: KeypadStatus,
     editor: entry::SharedEditor,
+    buttons: ButtonQueue,
+    button_status: ButtonStatus,
+    panel: Rc<panel::Panel>,
+}
+
+/// On a computer, F1–F5 stand for the five panel buttons (window.slint).
+fn connect_panel_keys(window: &MainWindow, panel: &Rc<panel::Panel>) {
+    let window_weak = window.as_weak();
+    let panel = Rc::clone(panel);
+    window.on_panel_button(move |index| {
+        if let Some(button) = Button::from_index(index as usize) {
+            panel::press(&window_weak.unwrap(), &panel, button);
+        }
+    });
 }
 
 /// Control thread -> UI: a timer on the UI thread that redraws the screen
@@ -450,6 +512,10 @@ fn start_screen_updates(
             for key in pressed {
                 entry::press(&window, &keys.editor, key);
             }
+            let pressed: Vec<Button> = keys.buttons.lock().unwrap().drain(..).collect();
+            for button in pressed {
+                panel::press(&window, &keys.panel, button);
+            }
             update_control_page(&window, &shared, &output_board);
             // Update only the cards that changed. Replacing the whole list
             // would rebuild every card, and a finger on a switch would
@@ -479,6 +545,10 @@ fn start_screen_updates(
             let keypad_card = keypad_row(&keys.status);
             if window.get_keypad_card() != keypad_card {
                 window.set_keypad_card(keypad_card);
+            }
+            let buttons_card = buttons_row(&keys.button_status);
+            if window.get_buttons_card() != buttons_card {
+                window.set_buttons_card(buttons_card);
             }
             update_stats_page(&window, &latest_stats, &stats_model, &mut cpu_history);
         },

@@ -28,11 +28,13 @@ pub enum Device {
     Buttons,
     Keypad,
     Display,
+    /// The external sensor port (suggested layout only).
+    External,
 }
 
 impl Device {
     /// Every device, in the order of the filter buttons.
-    pub const ALL: [Device; 10] = [
+    pub const ALL: [Device; 11] = [
         Device::Ultrasonic,
         Device::Flow,
         Device::Dht22,
@@ -43,6 +45,7 @@ impl Device {
         Device::Buttons,
         Device::Keypad,
         Device::Display,
+        Device::External,
     ];
 
     /// The number the screen uses for this device; 0 means "none".
@@ -65,6 +68,7 @@ impl Device {
             Device::Buttons => "Buttons",
             Device::Keypad => "Keypad",
             Device::Display => "Display",
+            Device::External => "Ext. port",
         }
     }
 
@@ -187,7 +191,7 @@ pub const HEADER: [Pin; 40] = [
     pin(10, "GPIO15", "Serial console", Reserved, &[]),
     pin(11, "GPIO17", "Flow pulses", Signal, &[Flow]),
     pin(12, "GPIO18", "Spare (hardware PWM)", Free, &[]),
-    planned(13, "GPIO27", "Button", &[Buttons]),
+    planned(13, "GPIO27", "Spare button", &[Buttons]),
     pin(14, "GND", "", Ground, &[]),
     planned(15, "GPIO22", "E-stop sense", &[EStop]),
     pin(16, "GPIO23", "Ultrasonic Trig", Signal, &[Ultrasonic]),
@@ -196,26 +200,110 @@ pub const HEADER: [Pin; 40] = [
     pin(19, "GPIO10", "Keypad row 1", Signal, &[Keypad]),
     pin(20, "GND", "", Ground, &[]),
     pin(21, "GPIO9", "Keypad row 2", Signal, &[Keypad]),
-    planned(22, "GPIO25", "Button", &[Buttons]),
+    pin(22, "GPIO25", "Button Kd", Signal, &[Buttons]),
     pin(23, "GPIO11", "Keypad row 3", Signal, &[Keypad]),
     pin(24, "GPIO8", "Keypad row 4", Signal, &[Keypad]),
     pin(25, "GND", "", Ground, &[]),
     pin(26, "GPIO7", "Keypad column 1", Signal, &[Keypad]),
     pin(27, "ID_SD", "HAT ID", Reserved, &[]),
     pin(28, "ID_SC", "HAT ID", Reserved, &[]),
-    planned(29, "GPIO5", "Button", &[Buttons]),
+    pin(29, "GPIO5", "Button Reset", Signal, &[Buttons]),
     pin(30, "GND", "", Ground, &[]),
-    planned(31, "GPIO6", "Button", &[Buttons]),
+    pin(31, "GPIO6", "Button Settings", Signal, &[Buttons]),
     pin(32, "GPIO12", "Pump A PWM", Signal, &[PumpA]),
     pin(33, "GPIO13", "Pump B PWM", Signal, &[PumpB]),
     pin(34, "GND", "", Ground, &[]),
     pin(35, "GPIO19", "Keypad column 2", Signal, &[Keypad]),
-    planned(36, "GPIO16", "Button", &[Buttons]),
-    planned(37, "GPIO26", "Button", &[Buttons]),
+    pin(36, "GPIO16", "Button Kp", Signal, &[Buttons]),
+    pin(37, "GPIO26", "Button Ki", Signal, &[Buttons]),
     pin(38, "GPIO20", "Keypad column 3", Signal, &[Keypad]),
     pin(39, "GND", "", Ground, &[]),
     pin(40, "GPIO21", "Spare", Free, &[]),
 ];
+
+/// The suggested future plan: the same as `HEADER`, plus an external
+/// sensor port. Four GPIOs (EXT1–EXT4) go through a 4-channel level
+/// shifter (3.3 V <-> 5 V) to a socket on the box with 5 V and GND, so 5 V
+/// sensors plug in directly. The port reuses today's flow and ultrasonic
+/// pins, so the current wiring keeps working as it is; the spare button
+/// pin becomes EXT2. Pins and roles stay fixed; which sensor is plugged in
+/// would be detected by the software (not written yet: docs/IO-MAP.md).
+pub const SUGGESTED: [Pin; 40] = [
+    pin(1, "3V3", "DHT-22", Power3v3, &[Dht22]),
+    pin(2, "5V", "Display", Power5v, &[Display]),
+    pin(3, "GPIO2", "I²C SDA", Signal, &[I2c]),
+    pin(4, "5V", "Port 5 V, shifter HV", Power5v, &[External]),
+    pin(5, "GPIO3", "I²C SCL", Signal, &[I2c]),
+    pin(6, "GND", "Display", Ground, &[Display]),
+    pin(7, "GPIO4", "DHT-22 data", Signal, &[Dht22]),
+    pin(8, "GPIO14", "Serial console", Reserved, &[]),
+    pin(9, "GND", "", Ground, &[]),
+    pin(10, "GPIO15", "Serial console", Reserved, &[]),
+    pin(11, "GPIO17", "EXT1 flow pulses", Signal, &[External, Flow]),
+    pin(12, "GPIO18", "Spare (hardware PWM)", Free, &[]),
+    planned(13, "GPIO27", "EXT2 one-wire", &[External]),
+    pin(14, "GND", "Port GND", Ground, &[External]),
+    planned(15, "GPIO22", "E-stop sense", &[EStop]),
+    pin(16, "GPIO23", "EXT3 Trig", Signal, &[External, Ultrasonic]),
+    pin(17, "3V3", "DAC, IMU, shifter", Power3v3, &[I2c, External]),
+    pin(18, "GPIO24", "EXT4 Echo", Signal, &[External, Ultrasonic]),
+    pin(19, "GPIO10", "Keypad row 1", Signal, &[Keypad]),
+    pin(20, "GND", "", Ground, &[]),
+    pin(21, "GPIO9", "Keypad row 2", Signal, &[Keypad]),
+    pin(22, "GPIO25", "Button Kd", Signal, &[Buttons]),
+    pin(23, "GPIO11", "Keypad row 3", Signal, &[Keypad]),
+    pin(24, "GPIO8", "Keypad row 4", Signal, &[Keypad]),
+    pin(25, "GND", "", Ground, &[]),
+    pin(26, "GPIO7", "Keypad column 1", Signal, &[Keypad]),
+    pin(27, "ID_SD", "HAT ID", Reserved, &[]),
+    pin(28, "ID_SC", "HAT ID", Reserved, &[]),
+    pin(29, "GPIO5", "Button Reset", Signal, &[Buttons]),
+    pin(30, "GND", "", Ground, &[]),
+    pin(31, "GPIO6", "Button Settings", Signal, &[Buttons]),
+    pin(32, "GPIO12", "Pump A PWM", Signal, &[PumpA]),
+    pin(33, "GPIO13", "Pump B PWM", Signal, &[PumpB]),
+    pin(34, "GND", "", Ground, &[]),
+    pin(35, "GPIO19", "Keypad column 2", Signal, &[Keypad]),
+    pin(36, "GPIO16", "Button Kp", Signal, &[Buttons]),
+    pin(37, "GPIO26", "Button Ki", Signal, &[Buttons]),
+    pin(38, "GPIO20", "Keypad column 3", Signal, &[Keypad]),
+    pin(39, "GND", "", Ground, &[]),
+    pin(40, "GPIO21", "Spare", Free, &[]),
+];
+
+/// Which pin plan to show: today's wiring or the suggested future one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Layout {
+    Current,
+    Suggested,
+}
+
+impl Layout {
+    pub fn pins(self) -> &'static [Pin; 40] {
+        match self {
+            Layout::Current => &HEADER,
+            Layout::Suggested => &SUGGESTED,
+        }
+    }
+
+    /// 0 = current, 1 = suggested (the screen's switch).
+    pub fn from_index(index: i32) -> Layout {
+        if index == 1 {
+            Layout::Suggested
+        } else {
+            Layout::Current
+        }
+    }
+
+    /// The devices with at least one pin in this plan (for the filter
+    /// buttons).
+    pub fn devices(self) -> Vec<Device> {
+        Device::ALL
+            .into_iter()
+            .filter(|d| self.pins().iter().any(|p| p.devices.contains(d)))
+            .collect()
+    }
+}
 
 /// True when `pin` belongs to the device with screen id `selected`, or
 /// when nothing is selected (0).
@@ -226,12 +314,38 @@ pub fn lit(pin: &Pin, selected: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::buttons;
     use crate::keypad;
     use crate::sensors::{flow, ultrasonic};
 
     /// The pin a GPIO name is on, for the tests below.
     fn pin_named(name: &str) -> &'static Pin {
         HEADER.iter().find(|p| p.name == name).unwrap()
+    }
+
+    #[test]
+    fn suggested_port_keeps_todays_sensor_pins() {
+        let suggested = |name: &str| SUGGESTED.iter().find(|p| p.name == name).unwrap();
+        for line in [
+            flow::FLOW_LINE,
+            ultrasonic::TRIG_LINE,
+            ultrasonic::ECHO_LINE,
+        ] {
+            assert!(suggested(line).devices.contains(&External), "{line}");
+        }
+        // Everything else (keypad, buttons, pumps, I2C) is unchanged.
+        let port: Vec<u8> = SUGGESTED
+            .iter()
+            .filter(|p| p.devices.contains(&External))
+            .map(|p| p.number)
+            .collect();
+        assert_eq!(port, [4, 11, 13, 14, 16, 17, 18]);
+        for (now, later) in HEADER.iter().zip(&SUGGESTED) {
+            if !port.contains(&now.number) && now.number != 1 {
+                assert_eq!(now.role, later.role, "pin {}", now.number);
+            }
+        }
+        assert_eq!(Layout::Current.devices().len(), Device::ALL.len() - 1);
     }
 
     #[test]
@@ -281,12 +395,21 @@ mod tests {
         for line in keypad::ROW_LINES.iter().chain(&keypad::COL_LINES) {
             assert!(pin_named(line).devices.contains(&Keypad), "{line}");
         }
+        for (line, button) in buttons::LINES.iter().zip(buttons::Button::ALL) {
+            let pin = pin_named(line);
+            assert!(pin.devices.contains(&Buttons) && !pin.planned, "{line}");
+            assert!(pin.role.ends_with(button.name()), "{line}");
+        }
     }
 
     #[test]
     fn every_device_has_pins_and_a_unique_id() {
         for d in Device::ALL {
-            assert!(HEADER.iter().any(|p| p.devices.contains(&d)), "{d:?}");
+            let in_either = HEADER
+                .iter()
+                .chain(&SUGGESTED)
+                .any(|p| p.devices.contains(&d));
+            assert!(in_either, "{d:?}");
             assert_eq!(Device::ALL.iter().filter(|x| x.id() == d.id()).count(), 1);
         }
         assert!(lit(pin_named("GPIO23"), Ultrasonic.id()));

@@ -9,6 +9,11 @@ for the controller. It complements [`PROJECT-NOTES.md`](PROJECT-NOTES.md). Check
 
 ![Raspberry Pi 4 header with this project's pin plan](images/pinout.svg)
 
+Both pin pictures, this one and the suggested plan in section 7, are drawn from the pin tables in `src/pins.rs` by
+`src/pinout_svg.rs`. `cargo test` fails while a picture is out of date. After any GPIO change, run
+`UPDATE_PINOUT=1 cargo test --lib pinout` and commit the SVGs with the change. The app's Sensors page shows the same two
+plans under **Pin map** (switch **Current** / **Suggested**).
+
 ## 1. Roles in the PID demo
 
 ```mermaid
@@ -53,7 +58,7 @@ it must correct.
 | Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, set by hand, to show load rejection | driver (PWM on) |
 | MCP4725 DAC | output | **Controller output** for external use: 0–3.3 V analogue | driver (I2C on) |
 | E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it and show it | planned |
-| 6 normally closed buttons | input | Physical shortcuts: auto/manual, setpoint up/down, page, start/stop | planned |
+| 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | input | Settings changes page; Kp/Ki/Kd open that gain for the keypad; Reset cancels typing or restores the starting tuning | driver (`src/buttons.rs`, `src/bin/ui/panel.rs`), untested on the real buttons |
 | 3×4 keypad (0–9, `*`, `#`) | input | Number entry for setpoint, gains and limits, alongside the sliders | driver (`src/keypad.rs`), untested on the real keypad |
 | Fan 5 V | output | Enclosure cooling: always on from 5 V, or switched by a transistor from the DHT-22 temperature | planned |
 | On/off switch, fuses, AC parts, HDR-15-5/HDR-60-5, DC-to-USB | power | No signal to the Pi | n/a |
@@ -97,7 +102,8 @@ GPIO14/15 are left free because `cmdline.txt` runs the serial console on them (`
 | 12 | 32 | PWM0 → VMA409 ENA (pump A) | Hardware PWM, 1 kHz |
 | 13 | 33 | PWM1 → VMA409 ENB (pump B) | Hardware PWM, 1 kHz |
 | 22 | 15 | E-stop sense (planned) | Second contact on the e-stop, pull-up |
-| 5, 6, 16, 26, 25, 27 | 29, 31, 36, 37, 22, 13 | 6 buttons (planned) | NC contact to GND, internal pull-up: a broken wire reads as "pressed", which is fail-safe |
+| 5, 6, 16, 26, 25 | 29, 31, 36, 37, 22 | Buttons Reset, Settings, Kp, Ki, Kd | One leg to the GPIO, the other to GND; internal pull-up. NO or NC both work (see below) |
+| 27 | 13 | Spare button (planned) | Becomes EXT2 in the suggested plan |
 | 10, 9, 11, 8 | 19, 21, 23, 24 | Keypad rows 1–4 | Inputs with internal pull-up. SPI is off, so 7–11 are free |
 | 7, 19, 20 | 26, 35, 38 | Keypad columns 1–3 | Open-drain outputs, pulled low one at a time |
 | 18, 21 | 12, 40 | spare | GPIO18 can do hardware PWM (a switched fan, say) |
@@ -108,6 +114,23 @@ this saves four pins.
 **Power pins:** the touchscreen uses one 5 V pin and one GND. Use 3.3 V (pins 1, 17) for the ultrasonic sensor,
 DHT-22, MCP4725 and GY-521. Use 5 V for the flow sensor. The pumps and the VMA409 get their own supply, with a common
 GND to the Pi.
+
+### Panel buttons
+
+| Button | GPIO | Pin | What it does |
+|---|---|---|---|
+| Reset | 5 | 29 | While typing: cancel. Otherwise: the tuning (mode, gains, action, anti-windup, D filter, output limits) goes back to the starting values and the controller's integral is cleared. Setpoint, auto/manual and input/output choices stay |
+| Settings | 6 | 31 | Next page: Control → Tuning → Sensors → Stats → Control |
+| Kp | 16 | 36 | Opens the Tuning page with Kp ready for the keypad: type, `#` sets. Pressed again, it cancels |
+| Ki | 26 | 37 | Same for Ki. In P or PD mode it also switches the integral on (P → PI, PD → PID) |
+| Kd | 25 | 22 | Same for Kd. In P or PI mode it also switches the derivative on (P → PD, PI → PID) |
+
+**Wiring:** the common (C) terminal to GND, and the NO or the NC terminal to the GPIO. The program learns each
+button's resting level when it starts, so either contact works; don't hold a button while it starts. A button that is
+not connected reads like a resting NO button: the Sensors page's **Panel buttons** card lists the buttons that read
+high at rest ("open at rest") and shows the last button pressed, so each one can be checked by pressing it. If the
+buttons have a built-in LED, its two terminals go to a supply that matches the LED's rating, never to a GPIO. On a
+computer, F1–F5 stand for the five buttons, left to right.
 
 ### Pin budget
 
@@ -188,13 +211,56 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 
 ## 6. Not done yet (next steps)
 
+- **Panel buttons on the real panel:** press each one and watch the Panel buttons card.
+- **External sensor port** (section 7): the socket, the level shifter and the autodetection.
+
 - **Cascade mode:** level controller → flow setpoint → flow controller → pump. Both sensors and pump A must work
   first.
 - **Feedforward:** level PID plus a correction from the measured flow of pump B.
-- **E-stop sense and buttons:** drivers for the planned pins above.
+- **E-stop sense:** a driver for the planned pin above.
 - **Calibration settings** on screen, saved as profiles in TOML:
   - ultrasonic mounting height (now fixed at 40 cm);
-  - flow pulses per litre (now 450, not verified for the WPSE470);
+  - flow pulses per litre (now 300 from the sellers' 3.33 ml per pulse, not yet checked with a jug);
   - pump minimum duty.
 - **Speed-of-sound correction** for the ultrasonic sensor from the DHT-22 temperature (about 0.17 % per °C).
 - **Light sensor** (for example a BH1750 on I2C) with an LED driven by PWM: a fast, safe PID demo that needs no water.
+
+## 7. Suggested plan: external sensor port
+
+![Suggested pin plan with an external sensor port](images/pinout-suggested.svg)
+
+This plan is **not wired yet**: today's wiring (section 2) stays as it is. It brings four fixed GPIOs out to one socket
+on the box, so sensors outside the box (the ultrasonic sensor above the tank, the flow sensor in the pump line) plug in
+with one cable. The pins on the socket never change.
+
+| Port line | GPIO | Pi pin | Meant for |
+|---|---|---|---|
+| EXT1 | 17 | 11 | Pulse sensors: the flow sensor (today's flow pin) |
+| EXT2 | 27 | 13 | One-wire sensors: DHT-22, DS18B20 (was the spare button pin) |
+| EXT3 | 23 | 16 | Ultrasonic Trig (today's pin) |
+| EXT4 | 24 | 18 | Ultrasonic Echo (today's pin) |
+| 5 V | — | 4 | Power for the port's sensors and the level shifter's high side |
+| GND | — | 14 | Ground |
+
+The flow sensor and the ultrasonic sensor keep their GPIOs, so moving them to the port is only a matter of wiring:
+no code changes. Water flow and ultrasound are the minimum the port must carry, and they fit with EXT2 still free.
+
+**Level shifter:** the four lines go through a 4-channel bidirectional shifter (BSS138 module: LV = 3.3 V from pin 17,
+HV = 5 V). Sensors on the port then run on 5 V and need no dividers, and the Pi's pins are never exposed to 5 V. This
+replaces the flow divider and the "ultrasonic on 3.3 V" rule.
+
+**Socket:** any 6-pin or larger connector works (GX16, M12, or RJ45 with 8 wires, leaving 2 spare for a second GND
+and, later, I²C). I²C stays on the board for now; an I²C extender can bring it to the box later on the same pins
+(GPIO2/3), with no change to this plan.
+
+**Autodetection (not written yet).** With fixed lines, the program can probe what is connected:
+
+| Check | Lines | Result |
+|---|---|---|
+| Send a 10 µs Trig pulse, wait for an Echo pulse of 0.15–25 ms | EXT3 → EXT4 | Ultrasonic sensor |
+| DHT start signal, look for its 80 µs low / 80 µs high answer | EXT2 | DHT-22 |
+| One-wire reset, look for a presence pulse | EXT2 | DS18B20 |
+| Count edges on an input | EXT1 | A pulse sensor (the flow sensor only shows itself while water flows) |
+
+The Sensors page would then show which sensor is on the port and offer it as the controller input.
+

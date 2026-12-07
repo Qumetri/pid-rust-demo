@@ -11,6 +11,10 @@ else is from the planning sessions. Hardware behaviour marked *unverified* has n
 verified that day is in [§11](#11-bring-up-on-the-pi-26-november-2026). The step-by-step setup is in
 [`PI-SETUP.md`](PI-SETUP.md), and every pin in [`IO-MAP.md`](IO-MAP.md).
 
+**Update, 8 December 2026: start here when you continue.** Pump wiring findings, the panel buttons, the external
+sensor port plan and the checklist for the next session on the Pi are in
+[§12](#12-handoff-8-december-2026-pumps-buttons-external-port).
+
 ## 1. Goal and requirements
 
 - A PID controller built on a **Raspberry Pi 4B with 1 GB RAM**, in a Fibox EKPE 130 G enclosure.
@@ -35,7 +39,7 @@ verified that day is in [§11](#11-bring-up-on-the-pi-26-november-2026). The ste
 | VMA409 motor driver (5–35 V) | Drives the demo pumps with PWM (two channels) |
 | MCP4725 DAC | Analogue output, planned as the external controller output |
 | Keypad (3×4) | Number entry for values, alongside the sliders; wired straight to 7 GPIOs |
-| E-stop, on/off switch, 6 normally closed buttons | Safety and panel controls (status LEDs dropped 1 Dec 2026) |
+| E-stop, on/off switch, 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | Safety and panel controls (status LEDs dropped 1 Dec 2026); buttons have a driver since 8 Dec 2026 |
 | HDR-15-5 and HDR-60-5 (5 V DIN-rail supplies), fuses, AC connector and cable, DC-to-USB | Power |
 | 30 mm 5 V fan | Enclosure cooling |
 | WAGO connectors, pin headers, jumper wires, SD card | Wiring and storage |
@@ -274,7 +278,7 @@ The Pi plan keeps the same web design (uPlot, WebSocket, batched binary frames) 
 | 0. Warm-up demo (this repo): PID against a simulated tank, terminal and Slint window with live plot and sliders | **Done** (12 November 2026). 12 unit tests pass on Linux. The window was rendered off-screen for the README screenshot; clicking through it on macOS was not tested |
 | 1. Skeleton: `pid` crate, simulated plant, unit tests | Not started; the demo's `src/pid.rs` and `src/plant.rs` are the starting point |
 | 2. Local UI: live plot of setpoint, measured value and output; gain and setpoint editing | **Running on the Touch Display 2** (26 November 2026): Control, Tuning, Sensors and Stats pages; auto/manual, input and output selection, disturbance, P/PI/PD/PID, action, anti-windup, D filter, limits; live system stats. Starts at boot (`deploy/pid-ui.service`) |
-| 3. Real drivers: one sensor and one actuator first | Drivers written for ultrasonic, flow, DHT-22, MPU6050, both pumps and the DAC; not yet tried on the real parts. See [`IO-MAP.md`](IO-MAP.md) |
+| 3. Real drivers: one sensor and one actuator first | Drivers written for ultrasonic, flow, DHT-22, MPU6050, both pumps, the DAC, the 3×4 keypad and the 5 panel buttons. The flow sensor gave pulses on the rig; the rest is not yet tried on the real parts. See [`IO-MAP.md`](IO-MAP.md) and §12 |
 | 4. Web page | Not started |
 | 5. Logging, saved profiles, systemd autostart, safety behaviour, watchdog | Not started |
 
@@ -289,7 +293,7 @@ The Pi plan keeps the same web design (uPlot, WebSocket, batched binary frames) 
 - ~~`rppal` or `linux-embedded-hal`?~~ Neither: `gpiocdev` plus kernel drivers and small drivers of our own (§11).
 - ~~Keypad: MCP23017 expander or on-screen pad?~~ Neither: the status LEDs were dropped, which frees enough GPIOs to
   wire the 3×4 keypad directly ([`IO-MAP.md`](IO-MAP.md)).
-- Pulses per litre of the WPSE470 flow sensor: not found in any datasheet; to be calibrated.
+- Pulses per litre of the WPSE470 flow sensor: sellers give 3.33 ml per pulse (300 per litre, now in the code); still to be checked with a jug (§12).
 
 ## 11. Bring-up on the Pi (26 November 2026)
 
@@ -351,5 +355,99 @@ flowchart TB
 
 - Kernel lines in `config.txt` for I2C, the DHT driver and PWM (waiting for approval).
 - Testing every driver on the real parts.
-- Cascade and feedforward modes; e-stop sense and buttons; on-screen calibration; saved profiles; watchdog.
+- Cascade and feedforward modes; e-stop sense; buttons on the real panel; external sensor port (IO-MAP section 7); on-screen calibration; saved profiles; watchdog.
 - The keypad on the real part (code done: check the pin order, then each key on the Sensors page card).
+
+## 12. Handoff, 8 December 2026: pumps, buttons, external port
+
+What was found and built on 8 December 2026, and what to do next on the Pi. Pull first (`git pull --ff-only`), then
+rebuild and restart the UI as in [`PI-SETUP.md`](PI-SETUP.md).
+
+### Done in code (tests pass, not yet tried on the real parts)
+
+- **Keypad** (`src/keypad.rs`, `src/bin/ui/entry.rs`): tap a value, type it, `#` sets it, `*` is the point.
+- **Panel buttons** (`src/buttons.rs`, `src/bin/ui/panel.rs`): Reset GPIO5 (pin 29), Settings GPIO6 (31), Kp GPIO16
+  (36), Ki GPIO26 (37), Kd GPIO25 (22). Settings goes to the next page. Kp, Ki and Kd open that gain for the keypad
+  (Ki and Kd also switch their term on if the mode lacks it). Reset cancels typing, or else restores the starting
+  tuning and clears the integral. One leg of each button to its GPIO, the other to GND. NO or NC both work, because
+  the resting level is learnt at start-up. Details: [`IO-MAP.md`](IO-MAP.md) "Panel buttons".
+- **Pin pictures from code:** `src/pinout_svg.rs` draws `docs/images/pinout.svg` (current) and
+  `docs/images/pinout-suggested.svg` from the tables in `src/pins.rs`. `cargo test` fails when a picture is stale; fix
+  with `UPDATE_PINOUT=1 cargo test --lib pinout`. The Sensors page has a **Current / Suggested** switch on the pin map.
+- **Flow calibration** changed from 450 to **300 pulses per litre**. Sellers give the WPSE470 as 1–30 l/min,
+  4.7–15 V, about 3.33 ml per pulse.
+
+### Pump wiring findings (VMA409 = L298N board)
+
+The VMA409 does not make power. It switches a **separate pump supply**. The Pi sends only the 3.3 V PWM signals.
+
+| VMA409 | Connect to |
+|---|---|
+| VMS terminal | Pump supply +, through a **fuse (2–3 A)** and the **e-stop** (the e-stop must cut this line) |
+| GND terminal | Pump supply −, **and** Pi GND (common ground) |
+| 5V terminal | Nothing. Never to the Pi's 5 V |
+| ENA | Pi GPIO12 (pin 32), pump A speed. **Remove the ENA jumper** |
+| ENB | Pi GPIO13 (pin 33), pump B speed. **Remove the ENB jumper** |
+| IN1, IN3 | High: the Pi's 3.3 V (as in IO-MAP), or the board's own +5V header pin, which needs no wire to the Pi |
+| IN2, IN4 | GND |
+| Header GND | Pi GND, pin 34 (next to 32 and 33) |
+| MOTOR A / MOTOR B | Pump A (fills the tank, controller output) / pump B (drains it, disturbance). Swap a pump's leads if its flow is weak |
+
+Cautions:
+- **The L298N drops about 2 V.** A 12 V supply gives about 10 V at the pump, which is fine. With a 5 V supply (the
+  HDR-60-5 is the only supply on the parts list), the pump gets about 3 V, and the board's 78M05 regulator stops
+  working below about 7 V: remove the 5V_EN jumper and feed 5 V into the board's 5V terminal too. For 5 V pumps, a
+  logic-level MOSFET per pump on the low side, with a diode across each pump, works much better.
+- **Keep 5V_EN on** for a 7–12 V supply. Remove it above 12 V.
+- **Check the green jumper strip** at the bottom of the board. On this board style it usually enables 10 kΩ pull-ups
+  to 5 V on the inputs. If ENA or ENB has one, a pump can run at full speed while the Pi boots. With the board powered
+  alone and the ENA/ENB jumpers off, measure ENA to GND: 0 V or floating is good, 5 V means remove that jumper.
+- Twist each pump's two wires and keep them away from the Echo and flow-signal wires. A 100 nF capacitor across each
+  pump's terminals helps the sensors.
+
+### Sensors
+
+- **Flow sensor (WPSE470)** gave pulses when connected. Its signal swings to its supply, so on 5 V it needs the
+  10 kΩ / 20 kΩ divider into GPIO17 (or the level shifter of the external port). It cannot see less than about
+  1 l/min: for flow control, set *Output minimum* to where the flow reading appears. It belongs in pump A's outlet
+  line, arrow along the flow, horizontal, full of water. One listing gives a ¾″ thread with 8 mm hose barbs: check this
+  against the pump tubing.
+- **Ultrasonic (RCWL-1601):** on 3.3 V, pointing straight down, at least 3 cm above the highest water level, away from
+  walls and from the inflow's splash; the tank should be about 10 cm wide or more. The code assumes 40 cm from the
+  sensor to the tank bottom: measure it and change it.
+
+### Suggested external sensor port (not wired)
+
+Four fixed GPIOs to one socket on the box, through a 4-channel level shifter (LV 3.3 V, HV 5 V), with 5 V and GND:
+EXT1 GPIO17 (flow), EXT2 GPIO27 (one-wire: DHT-22, DS18B20), EXT3 GPIO23 and EXT4 GPIO24 (ultrasonic Trig and Echo).
+Flow and ultrasonic keep today's pins, so moving them to the port needs no code change. I²C stays on the board; an
+I²C extender can bring it out later on GPIO2/3. Autodetection of the connected sensor is designed (IO-MAP §7) but not
+written.
+
+### Demo plan
+
+1. **Level control:** ultrasonic level → PID → pump A, pump B drains at the Disturbance slider's rate. This is already
+   in the code. Main demo.
+2. **Flow control:** flow → PID → pump A. Fast; good for showing P, I and D. Already in the code.
+3. **Cascade:** level loop sets the flow setpoint, a flow loop drives pump A. Not written; a stretch goal.
+
+### Checklist for the next session on the Pi
+
+1. `git pull --ff-only`, rebuild, restart the UI.
+2. Sensors page → **Panel buttons** card: press each button and check that the last button shown is the one pressed,
+   and that "open at rest" lists only buttons wired NO (or none if all are NC).
+3. **Keypad** card: check that "1" reads 1 and "#" reads #. If not, fix the order in `src/keypad.rs`.
+4. Pump power: fuse and e-stop in the VMS line, common GND, ENA/ENB jumpers off, pull-up check (above).
+5. Boot test: pumps powered, Pi rebooted. Neither pump may move until *Pump A* is chosen as the output.
+6. Manual mode, Output slider: find the duty where pump A starts and where the flow reading appears; set *Output
+   minimum* just below.
+7. Flow calibration: 1 litre into a jug, note "Pulses", put that in `PULSES_PER_LITRE` (`src/sensors/flow.rs`).
+8. Measure sensor-to-tank-bottom height for the ultrasonic.
+9. Level control in auto, then disturbance with pump B.
+
+### Still to answer
+
+- Pump voltage and current (label), and whether a 12 V supply exists. This decides VMA409 or MOSFETs.
+- Water layout: reservoir plus measured tank, pump A filling, pump B draining?
+- External port: which socket (GX16, M12, RJ45), and whether to build it now.
+

@@ -7,7 +7,8 @@
 //!   #     confirm: the slider jumps to the typed value
 //! With nothing tapped, typing on the Control page edits the Setpoint.
 //! A value outside the slider's range is set to the nearest end.
-//! Changing page, or tapping the value again, cancels.
+//! Changing page, or tapping the value again, cancels. The Kp, Ki and Kd
+//! buttons under the screen open those values the same way (panel.rs).
 //!
 //! On a computer keyboard, `.` or `,` works as `*`, Enter as `#`,
 //! Backspace deletes one character and Escape cancels.
@@ -119,9 +120,9 @@ impl Field {
 pub const SETPOINT: i32 = 0;
 const MANUAL_OUTPUT: i32 = 1;
 const DISTURBANCE: i32 = 2;
-const KP: i32 = 3;
-const KI: i32 = 4;
-const KD: i32 = 5;
+pub const KP: i32 = 3;
+pub const KI: i32 = 4;
+pub const KD: i32 = 5;
 const D_FILTER: i32 = 6;
 const OUT_MIN: i32 = 7;
 const OUT_MAX: i32 = 8;
@@ -207,6 +208,59 @@ pub fn press(window: &MainWindow, editor: &SharedEditor, key: char) -> bool {
     true
 }
 
+/// Start typing into slider `id` with the given range, as a tap on its
+/// value does. Asking for the value already being typed cancels instead.
+pub fn request(
+    window: &MainWindow,
+    editor: &SharedEditor,
+    id: i32,
+    range: (f64, f64),
+    scale: f64,
+    decimals: usize,
+) {
+    let mut editor = editor.borrow_mut();
+    let shown = window.global::<Entry>().get_field();
+    if editor
+        .field
+        .as_ref()
+        .is_some_and(|f| f.id == id && shown == id)
+    {
+        editor.field = None;
+    } else {
+        editor.field = Some(Field {
+            id,
+            minimum: range.0,
+            maximum: range.1,
+            scale,
+            buffer: Buffer::new(decimals),
+        });
+    }
+    show(window, &editor);
+}
+
+/// Start typing a gain (`KP`, `KI` or `KD`), for the panel buttons. The
+/// ranges and decimals must match the Tuning page's sliders in
+/// window.slint (`maximum:`; 2 decimals is the TuneSlider default).
+pub fn request_gain(window: &MainWindow, editor: &SharedEditor, id: i32) {
+    let maximum = match id {
+        KP => 1.0,
+        KI | KD => 0.5,
+        _ => return,
+    };
+    request(window, editor, id, (0.0, maximum), 1.0, 2);
+}
+
+/// Stop typing without changing anything. Returns false if nothing was
+/// being typed.
+pub fn cancel(window: &MainWindow, editor: &SharedEditor) -> bool {
+    let mut editor = editor.borrow_mut();
+    let shown = window.global::<Entry>().get_field();
+    let typing = editor.field.as_ref().is_some_and(|f| f.id == shown);
+    editor.field = None;
+    show(window, &editor);
+    typing
+}
+
 /// Connect the taps on slider values and the computer keyboard.
 pub fn connect(window: &MainWindow, editor: &SharedEditor) {
     let entry = window.global::<Entry>();
@@ -215,25 +269,14 @@ pub fn connect(window: &MainWindow, editor: &SharedEditor) {
     let tap_editor = Rc::clone(editor);
     entry.on_request(move |id, minimum, maximum, scale, decimals| {
         let window = window_weak.unwrap();
-        let mut editor = tap_editor.borrow_mut();
-        let shown = window.global::<Entry>().get_field();
-        // Tapping the value being edited again cancels.
-        if editor
-            .field
-            .as_ref()
-            .is_some_and(|f| f.id == id && shown == id)
-        {
-            editor.field = None;
-        } else {
-            editor.field = Some(Field {
-                id,
-                minimum: minimum as f64,
-                maximum: maximum as f64,
-                scale: scale as f64,
-                buffer: Buffer::new(decimals.max(0) as usize),
-            });
-        }
-        show(&window, &editor);
+        request(
+            &window,
+            &tap_editor,
+            id,
+            (minimum as f64, maximum as f64),
+            scale as f64,
+            decimals.max(0) as usize,
+        );
     });
 
     let window_weak = window.as_weak();
