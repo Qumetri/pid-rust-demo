@@ -15,6 +15,7 @@
 //!   1. write a driver file next to this one that implements `Driver`;
 //!   2. add a variant to `SensorId` and an entry to `SENSORS`;
 //!   3. add one arm to `open_driver`.
+//!
 //! The screen and the control loop pick the new sensor up from the list.
 
 pub mod dht22;

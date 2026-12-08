@@ -4,6 +4,7 @@
 //!   1. We hold the Trig pin high for at least 10 µs.
 //!   2. The sensor sends a burst of ultrasound and raises Echo.
 //!   3. Echo goes low when the reflection comes back.
+//!
 //! The length of the Echo pulse is the round-trip time of the sound.
 //!
 //! Timing the pulse with a clock in our own program would be inaccurate:
