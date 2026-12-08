@@ -115,6 +115,12 @@ this saves four pins. Full wiring: [VMA409 motor driver](#vma409-motor-driver) b
 DHT-22, MCP4725 and GY-521. Use 5 V for the flow sensor. The pumps and the VMA409 get their own supply, with a common
 GND to the Pi.
 
+Pins 1 and 17 are the same 3.3 V supply, so several parts can share one pin (join the wires on a small terminal or
+Wago). About 500 mA is available; everything on 3.3 V here draws about 10 mA (ultrasonic 3 mA, DHT-22 1.5 mA,
+GY-521 4 mA, MCP4725 under 1 mA, VMA409 inputs almost nothing). Not on 3.3 V: the flow sensor (needs 4.7–15 V) and
+anything with a motor, relay or LED strip. All GND pins are joined on the Pi too, so the five buttons can share one
+ground wire (pin 30 is between their pins).
+
 ### Panel buttons
 
 | Button | GPIO | Pin | What it does |
@@ -184,6 +190,52 @@ flowchart LR
 Header pins at a glance, Pi side: **32 → ENA, 33 → ENB, 17 → IN1 + IN3, 34 → GND**. Pins 32, 33 and 34 sit next to
 each other, so one 3-wire lead does it; pin 17 is on the other side.
 
+**On the board:** the three blue screw blocks sit along one edge: **MOTOR A** (2 screws), **power** (3 screws: VMS,
+GND, 5V) in the middle, **MOTOR B** (2 screws). The order of VMS / GND / 5V differs between makers: read the print
+before connecting, because 12 V into the 5V screw destroys the regulator. The signals go on the black 6-pin header
+(normally ENA, IN1, IN2, IN3, IN4, ENB); the board's header GND pin is the same ground as the blue GND screw.
+
+**Why IN1 and IN2 are needed.** The L298N is an H-bridge: IN1/IN2 choose the direction, ENA switches the channel on
+and off (the PWM sets the speed). ENA alone does nothing useful: with IN1 and IN2 equal, the bridge only brakes.
+
+| ENA | IN1 | IN2 | Motor A |
+|---|---|---|---|
+| off | any | any | Coasts to a stop |
+| on | high | low | **Runs** (our wiring) |
+| on | low | high | Runs in reverse |
+| on | same | same | Brakes |
+
+A pump only moves water one way, so the direction is fixed with wires (IN1 high, IN2 low) instead of GPIOs: one GPIO
+per pump. Never leave IN2/IN4 unconnected: a floating input can read high. The L298N reads anything above about 2.3 V
+as high, so the Pi's 3.3 V works in every jumper mode. (Equally valid: ENA jumper on, PWM into IN1, IN2 low. The code
+and this plan use ENA.)
+
+**Why the shared ground.** The Pi's 3.3 V means "3.3 V above the Pi's GND"; the L298N judges high and low against the
+board's GND (the pump supply's −). The wire from Pi pin 34 to the board's GND (header pin or blue screw) gives the
+signals a common reference and a return path. It carries only about a milliamp: the pump current stays between the
+pump supply and the blue screws.
+
+**The 5V_EN jumper** (the single green jumper by the 78M05 regulator; on, on this board):
+
+| Pump supply into VMS | 5V_EN | Then |
+|---|---|---|
+| 7–12 V | On | Designed mode: the regulator makes the board's 5 V; the 5V screw is an **output**, connect nothing |
+| Over 12 V | Off | The regulator would overheat: feed 5 V into the 5V screw separately |
+| 5 V (e.g. HDR-60-5) | Off | With it on, the logic gets only about 3 V (the L298N needs 4.5 V) and acts erratically: feed the same 5 V into VMS and the 5V screw. The pump then gets only about 3 V, so for 5 V pumps use a logic-level MOSFET per pump instead |
+
+**Minimum for one pump (pump A):**
+
+| VMA409 | Connect to |
+|---|---|
+| ENA | Pi pin 32 (GPIO12, PWM), ENA jumper off |
+| IN1 | Pi pin 17 (3.3 V) |
+| IN2 | GND (header GND) |
+| GND (header pin or blue screw) | Pi pin 34 |
+| VMS / GND blue screws | Pump supply + (through fuse and e-stop) / − |
+| MOTOR A | Pump A |
+
+IN3, IN4 and ENB can stay unconnected until pump B is added: without a PWM on ENB, pump B cannot run.
+
 **Before powering the pumps:**
 
 1. **Supply voltage.** The L298N loses about 2 V, so a 12 V supply gives about 10 V at the pump. Keep the **5V_EN**
@@ -198,6 +250,12 @@ each other, so one 3-wire lead does it; pin 17 is on the other side.
 
 **Noise:** twist each pump's two wires together and keep them away from the Echo, flow-signal and button wires. A
 100 nF capacitor across each pump's terminals helps the sensors.
+
+**Testing pump A by hand:** Control page → *Output to* **Pump A** → **Manual** → drag the **Output** slider (or tap
+its value and type it on the keypad, `#` sets). It works with no sensor connected. Start without the pump: the DC
+voltage across the MOTOR A screws should follow the slider, and stay at 0 V at 0 % and while the Pi reboots. Then
+connect the pump and find where it starts turning (often 30–50 %); that goes into *Output minimum* on the Tuning page.
+The output starts at 0 %, drops to 0 % when another output is chosen, and stops when the program ends.
 
 On the Sensors page, tap the **Pump A** or **Pump B** card to light these pins on the pin map.
 

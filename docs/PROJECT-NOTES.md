@@ -431,6 +431,21 @@ written.
 2. **Flow control:** flow → PID → pump A. Fast; good for showing P, I and D. Already in the code.
 3. **Cascade:** level loop sets the flow setpoint, a flow loop drives pump A. Not written; a stretch goal.
 
+### Later on 8 December, on the Pi
+
+- **Screen fixes:** the Control page no longer pushes the tab bar off the bottom (the logo now shares a row with the
+  SIMULATED / LIVE badge; the plot's minimum height is 110 px). The scrolling pages (Sensors, Tuning) are locked to
+  the screen width, so they no longer slide sideways.
+- **VMA409 wiring** is fully written up in [`IO-MAP.md`](IO-MAP.md) "VMA409 motor driver": board layout (blue blocks
+  MOTOR A, power, MOTOR B), why IN1/IN2 are needed, why the shared ground, the 5V_EN jumper modes, the minimum wiring
+  for one pump, and how to test pump A by hand.
+- **Seen on the real board (photo):** the 5V_EN jumper is on, so the regulator expects 7–12 V on VMS. The black
+  6-pin signal header already has six wires: find where they go before connecting the Pi, because the plan uses only
+  ENA, ENB, 3.3 V and GND from the Pi (IN2/IN4 are links to the board's GND). The print by the blue terminals and the
+  green 4-jumper strip (pull-ups or current sense, "CSA"?) still has to be read.
+- Pins 1 and 17 (3.3 V) can each feed several parts; everything planned draws about 10 mA. The buttons can share one
+  GND wire (pin 30).
+
 ### Checklist for the next session on the Pi
 
 1. `git pull --ff-only`, rebuild, restart the UI.
@@ -447,7 +462,8 @@ written.
 
 ### Still to answer
 
-- Pump voltage and current (label), and whether a 12 V supply exists. This decides VMA409 or MOSFETs.
+- Pump voltage and current (label), and the voltage of the supply wired to the VMA409's VMS screw. This decides
+  the 5V_EN jumper and VMA409 or MOSFETs.
 - Water layout: reservoir plus measured tank, pump A filling, pump B draining?
 - External port: which socket (GX16, M12, RJ45), and whether to build it now.
 
