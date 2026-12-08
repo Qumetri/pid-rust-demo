@@ -4,7 +4,7 @@
 //! The simulated tank and a real sensor can show the same numbers, so the
 //! screen must make it obvious which one is driving the controller:
 //!
-//!   SIMULATED   grey outline      the model in plant.rs, no hardware
+//!   SIMULATED   grey outline      the model tank in plant.rs, no hardware
 //!   LIVE        green, filled     a real sensor with a fresh reading
 //!   NO SIGNAL   red, filled       a real sensor selected but not answering
 //!
@@ -67,7 +67,7 @@ pub fn badge(input: Input, board: &SensorBoard) -> Badge {
     match input {
         Input::SimulatedTank => Badge {
             kind: 0,
-            text: "SIMULATED · model tank, no hardware".to_string(),
+            text: "SIMULATED · no hardware".to_string(),
         },
         Input::Sensor { sensor, .. } => {
             let info = &SENSORS[sensor as usize];

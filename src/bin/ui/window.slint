@@ -120,6 +120,10 @@ component Page inherits Flickable {
     // A Flickable has no layout of its own: each page sets
     // `content-height` from its column.
     vertical-stretch: 1;
+    // Scroll up and down only. Without this the content width follows the
+    // widest child, and one row wider than the screen (a long label, the
+    // pin map) lets the whole page slide sideways as well.
+    content-width: self.width;
 }
 
 // One sensor or output: what it is, how it is wired, its state and live
@@ -404,27 +408,31 @@ export component MainWindow inherits Window {
             spacing: 6px;
             vertical-stretch: 1;
 
-            // Turku AMK logo (symbol and name) across the top. Two copies of
-            // the official logo: dark name on Raspberry's white, light name on
-            // Ember's black; the yellow star is the same in both.
+            // Top row: the Turku AMK logo, and the badge that says whether
+            // the measurement is real or simulated. They share one row
+            // because the Control page has no scrolling: every pixel of its
+            // 640 counts, and an extra row pushed the tabs off the bottom.
             HorizontalLayout {
-                padding-top: 2px;
-                padding-bottom: 4px;
+                spacing: 10px;
+                // Two copies of the official logo: dark name on Raspberry's
+                // white, light name on Ember's black; the yellow star is the
+                // same in both. The image is 640 x 178, so 30 px high is
+                // 108 px wide.
                 Image {
                     source: Theme.ember ? @image-url("images/turku-amk-light.png") : @image-url("images/turku-amk.png");
-                    height: 40px;
+                    height: 30px;
+                    width: 108px;
                     image-fit: contain;
-                    horizontal-alignment: left;
                     accessible-role: image;
                     accessible-label: "Turku AMK";
                 }
-            }
-
-            // Real sensor or simulator? Always visible above the readout.
-            SourceBadge {
-                kind: root.source-kind;
-                text: root.source-text;
-                pulse: root.source-pulse;
+                // Real sensor or simulator? Always visible above the readout.
+                SourceBadge {
+                    horizontal-stretch: 1;
+                    kind: root.source-kind;
+                    text: root.source-text;
+                    pulse: root.source-pulse;
+                }
             }
 
             // Live reading: the measurement large, setpoint and output small
@@ -465,7 +473,8 @@ export component MainWindow inherits Window {
 
             // The gauge (a sight glass, like on real equipment) and the plot
             Rectangle {
-                min-height: 130px;
+                // Grows into any spare height; 110 px is the least it gets.
+                min-height: 110px;
                 vertical-stretch: 1;
                 border-radius: Theme.radius;
                 background: Theme.panel;
