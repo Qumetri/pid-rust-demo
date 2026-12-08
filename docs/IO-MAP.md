@@ -109,7 +109,7 @@ GPIO14/15 are left free because `cmdline.txt` runs the serial console on them (`
 | 18, 21 | 12, 40 | spare | GPIO18 can do hardware PWM (a switched fan, say) |
 
 VMA409 direction inputs are wired fixed (IN1 and IN3 to 3.3 V, IN2 and IN4 to GND): the pumps only run one way, and
-this saves four pins.
+this saves four pins. Full wiring: [VMA409 motor driver](#vma409-motor-driver) below.
 
 **Power pins:** the touchscreen uses one 5 V pin and one GND. Use 3.3 V (pins 1, 17) for the ultrasonic sensor,
 DHT-22, MCP4725 and GY-521. Use 5 V for the flow sensor. The pumps and the VMA409 get their own supply, with a common
@@ -131,6 +131,75 @@ not connected reads like a resting NO button: the Sensors page's **Panel buttons
 high at rest ("open at rest") and shows the last button pressed, so each one can be checked by pressing it. If the
 buttons have a built-in LED, its two terminals go to a supply that matches the LED's rating, never to a GPIO. On a
 computer, F1–F5 stand for the five buttons, left to right.
+
+### VMA409 motor driver
+
+The VMA409 (an L298N board) does not make power for the pumps: it switches a **separate pump supply** on and off,
+1000 times a second, as told by the Pi's two 3.3 V PWM signals. The duty cycle sets each pump's speed.
+
+```mermaid
+flowchart LR
+    PSU["Pump supply<br/>(7–12 V)"]
+    FUSE["Fuse 2–3 A"]
+    ESTOP["E-stop<br/>(cuts this line)"]
+    subgraph VMA["VMA409"]
+        VMS[VMS]
+        VGND[GND]
+        ENA[ENA]
+        ENB[ENB]
+        IN["IN1, IN3"]
+        INL["IN2, IN4"]
+        MA[MOTOR A]
+        MB[MOTOR B]
+    end
+    subgraph PI["Raspberry Pi"]
+        P32["pin 32, GPIO12"]
+        P33["pin 33, GPIO13"]
+        P17["pin 17, 3.3 V"]
+        P34["pin 34, GND"]
+    end
+    PSU -- "+" --> FUSE --> ESTOP --> VMS
+    PSU -- "−" --> VGND
+    P34 --- VGND
+    P32 --> ENA
+    P33 --> ENB
+    P17 --> IN
+    INL --- VGND
+    MA --> PA["Pump A<br/>fills the tank"]
+    MB --> PB["Pump B<br/>drains the tank"]
+```
+
+| VMA409 terminal | Connect to | Notes |
+|---|---|---|
+| **VMS** (screw) | Pump supply **+**, through a **2–3 A fuse** and the **e-stop** | The e-stop must cut this line, so pumps stop whatever the software does |
+| **GND** (screw) | Pump supply **−** *and* Pi **GND, pin 34** | Common ground: without it the PWM signals have no reference |
+| **5V** (screw) | Nothing | Never connect it to the Pi's 5 V (see the 5V_EN note below) |
+| **ENA** | Pi **GPIO12, pin 32** | Pump A speed. **Remove the ENA jumper** first, or pump A runs flat out |
+| **ENB** | Pi **GPIO13, pin 33** | Pump B speed. **Remove the ENB jumper** first |
+| **IN1, IN3** | Pi **3.3 V, pin 17** (one wire, bridged to both) | "Forward". 3.3 V counts as high for the L298N. The board's own +5V header pin also works and needs no wire to the Pi |
+| **IN2, IN4** | GND (the board's header GND) | "Not reverse" |
+| **MOTOR A** (2 screws) | Pump A | Fills the tank; the controller's output. If its flow is weak, swap its two leads |
+| **MOTOR B** (2 screws) | Pump B | Drains the tank; the Disturbance slider |
+
+Header pins at a glance, Pi side: **32 → ENA, 33 → ENB, 17 → IN1 + IN3, 34 → GND**. Pins 32, 33 and 34 sit next to
+each other, so one 3-wire lead does it; pin 17 is on the other side.
+
+**Before powering the pumps:**
+
+1. **Supply voltage.** The L298N loses about 2 V, so a 12 V supply gives about 10 V at the pump. Keep the **5V_EN**
+   jumper on for 7–12 V and remove it above 12 V. With only a 5 V supply the pumps get about 3 V and the board's
+   regulator stops working: remove 5V_EN and feed 5 V into the 5V terminal too, or better, use a logic-level MOSFET
+   per pump instead (see `PROJECT-NOTES.md` §12).
+2. **Pull-up check.** Some boards have a green jumper strip that pulls the inputs up to 5 V. With the board powered,
+   the Pi off and the ENA/ENB jumpers removed, measure ENA and ENB to GND: 0 V or floating is good; 5 V means a pump
+   would run at full speed while the Pi boots, so remove that pull-up jumper.
+3. **Boot test.** Reboot the Pi with the pump supply on: neither pump may move until *Pump A* is chosen as the output
+   on the Control page.
+
+**Noise:** twist each pump's two wires together and keep them away from the Echo, flow-signal and button wires. A
+100 nF capacitor across each pump's terminals helps the sensors.
+
+On the Sensors page, tap the **Pump A** or **Pump B** card to light these pins on the pin map.
 
 ### Pin budget
 
@@ -174,9 +243,9 @@ The Pi's GPIO pins take **3.3 V at most**. Several parts can put 5 V on them:
 | GY-521 | None: on-board regulator, pull-ups to 3.3 V | — |
 | VMA409 | Inputs only: 3.3 V counts as high | Remove the ENA/ENB jumpers so PWM takes effect |
 
-## 4. Kernel setup still needed
+## 4. Kernel setup
 
-These lines go in `/boot/firmware/config.txt` and take effect after a reboot. None has been added yet.
+These lines are in `/boot/firmware/config.txt` (added on 1 December 2026; see `PI-SETUP.md` §8).
 
 | Line | Enables | Needed for |
 |---|---|---|

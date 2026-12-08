@@ -40,13 +40,13 @@ pub const OUTPUTS: [OutputInfo; 3] = [
     OutputInfo {
         id: OutputId::PumpA,
         name: "Pump A (VMA409 channel A)",
-        wiring: "ENA ← GPIO12 (pin 32), IN1 high, IN2 low",
+        wiring: "ENA ← GPIO12 (pin 32), jumper off. IN1 ← 3.3 V (pin 17), IN2 → GND. GND ↔ pin 34",
         role: "Controller output: fills the tank",
     },
     OutputInfo {
         id: OutputId::PumpB,
         name: "Pump B (VMA409 channel B)",
-        wiring: "ENB ← GPIO13 (pin 33), IN3 high, IN4 low",
+        wiring: "ENB ← GPIO13 (pin 33), jumper off. IN3 ← 3.3 V (pin 17), IN4 → GND. GND ↔ pin 34",
         role: "Disturbance: drains the tank (used with Pump A)",
     },
     OutputInfo {
