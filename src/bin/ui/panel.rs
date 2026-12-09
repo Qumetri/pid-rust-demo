@@ -8,7 +8,8 @@
 //!              integral on (P → PI, PD → PID); Kd turns the derivative on
 //!              (P → PD, PI → PID), so the new gain has an effect.
 //!   Reset      while typing: cancel. Otherwise: the tuning (mode, gains,
-//!              action, anti-windup, D filter, output limits) goes back to
+//!              action, anti-windup, D filter, output limits, the
+//!              cascade's inner loop) goes back to
 //!              the starting values and the controller's memory (integral)
 //!              is cleared. Setpoint, auto/manual and the input and output
 //!              choices stay as they are.
@@ -104,6 +105,9 @@ fn restore_tuning(window: &MainWindow, defaults: &Settings) {
     window.set_d_filter(defaults.options.d_filter_s as f32);
     window.set_out_min(defaults.out_min as f32);
     window.set_out_max(defaults.out_max as f32);
+    window.set_inner_kp(defaults.inner.kp as f32);
+    window.set_inner_ki(defaults.inner.ki as f32);
+    window.set_max_flow(defaults.inner.max_flow as f32);
     window.invoke_settings_changed();
 }
 

@@ -415,7 +415,16 @@ pub enum Input {
     SimulatedTank,
     /// Signal number `signal` of a real sensor.
     Sensor { sensor: SensorId, signal: usize },
+    /// Cascade control (cascade.rs): the level loop sets the flow loop's
+    /// setpoint. `simulated`: the simulated tank and its pump flow;
+    /// otherwise the ultrasonic level and the flow sensor together.
+    Cascade { simulated: bool },
 }
+
+/// Index of "Level" in the ultrasonic sensor's signals.
+pub const ULTRASONIC_LEVEL: usize = 1;
+/// Index of "Flow" in the flow sensor's signals.
+pub const FLOW_RATE: usize = 0;
 
 impl Input {
     /// A short label for buttons and the status line.
@@ -425,13 +434,16 @@ impl Input {
             Input::Sensor { sensor, signal } => {
                 SENSORS[*sensor as usize].signals[*signal].label.to_string()
             }
+            Input::Cascade { simulated: true } => "Cascade, simulated".to_string(),
+            Input::Cascade { simulated: false } => "Cascade: level + flow".to_string(),
         }
     }
 
     /// Unit of the measurement, for the setpoint slider.
     pub fn unit(&self) -> &'static str {
         match self {
-            Input::SimulatedTank => "cm",
+            // The cascade's setpoint is the level.
+            Input::SimulatedTank | Input::Cascade { .. } => "cm",
             Input::Sensor { sensor, signal } => SENSORS[*sensor as usize].signals[*signal].unit,
         }
     }
@@ -439,14 +451,15 @@ impl Input {
     /// Top of the plot and of the setpoint slider.
     pub fn max(&self) -> f64 {
         match self {
-            Input::SimulatedTank => 40.0,
+            Input::SimulatedTank | Input::Cascade { .. } => 40.0,
             Input::Sensor { sensor, signal } => SENSORS[*sensor as usize].signals[*signal].max,
         }
     }
 }
 
 /// Every possible controller input: the simulator first, then each
-/// controllable signal of each sensor, in `SENSORS` order.
+/// controllable signal of each sensor, in `SENSORS` order, then the two
+/// cascade choices.
 pub fn inputs() -> Vec<Input> {
     let mut list = vec![Input::SimulatedTank];
     for info in &SENSORS {
@@ -459,6 +472,8 @@ pub fn inputs() -> Vec<Input> {
             }
         }
     }
+    list.push(Input::Cascade { simulated: true });
+    list.push(Input::Cascade { simulated: false });
     list
 }
 
@@ -491,6 +506,17 @@ mod tests {
         )));
         assert_eq!(list[1].label(), "Ultrasonic level");
         assert_eq!(list[2].label(), "Flow rate");
+    }
+
+    #[test]
+    fn cascade_reads_the_level_and_the_flow() {
+        let ultrasonic = &SENSORS[SensorId::Ultrasonic as usize];
+        assert_eq!(ultrasonic.signals[ULTRASONIC_LEVEL].name, "Level");
+        assert_eq!(
+            SENSORS[SensorId::Flow as usize].signals[FLOW_RATE].name,
+            "Flow"
+        );
+        assert_eq!(inputs().last(), Some(&Input::Cascade { simulated: false }));
     }
 
     #[test]

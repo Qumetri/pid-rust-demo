@@ -11,6 +11,9 @@ else is from the planning sessions. Hardware behaviour marked *unverified* has n
 verified that day is in [§11](#11-bring-up-on-the-pi-26-november-2026). The step-by-step setup is in
 [`PI-SETUP.md`](PI-SETUP.md), and every pin in [`IO-MAP.md`](IO-MAP.md).
 
+**Update, 9 December 2026:** a cascade controller (level → flow → pump) can be chosen as the input, and the VMA409
+board has its own wiring picture; see [§12 "Cascade controller"](#cascade-controller-9-december).
+
 **Update, 8 December 2026: start here when you continue.** Pump wiring findings, the panel buttons, the external
 sensor port plan and the checklist for the next session on the Pi are in
 [§12](#12-handoff-8-december-2026-pumps-buttons-external-port).
@@ -373,7 +376,7 @@ rebuild and restart the UI as in [`PI-SETUP.md`](PI-SETUP.md).
   the resting level is learnt at start-up. Details: [`IO-MAP.md`](IO-MAP.md) "Panel buttons".
 - **Pin pictures from code:** `src/pinout_svg.rs` draws `docs/images/pinout.svg` (current) and
   `docs/images/pinout-suggested.svg` from the tables in `src/pins.rs`. `cargo test` fails when a picture is stale; fix
-  with `UPDATE_PINOUT=1 cargo test --lib pinout`. The Sensors page has a **Current / Suggested** switch on the pin map.
+  with `UPDATE_PINOUT=1 cargo test --lib svg`. The Sensors page has a **Current / Suggested** switch on the pin map.
 - **Flow calibration** changed from 450 to **300 pulses per litre**. Sellers give the WPSE470 as 1–30 l/min,
   4.7–15 V, about 3.33 ml per pulse.
 
@@ -429,7 +432,8 @@ written.
 1. **Level control:** ultrasonic level → PID → pump A, pump B drains at the Disturbance slider's rate. This is already
    in the code. Main demo.
 2. **Flow control:** flow → PID → pump A. Fast; good for showing P, I and D. Already in the code.
-3. **Cascade:** level loop sets the flow setpoint, a flow loop drives pump A. Not written; a stretch goal.
+3. **Cascade:** level loop sets the flow setpoint, a flow loop drives pump A. Written on 9 December (see below);
+   not yet tried on the rig.
 
 ### Later on 8 December, on the Pi
 
@@ -446,6 +450,44 @@ written.
 - Pins 1 and 17 (3.3 V) can each feed several parts; everything planned draws about 10 mA. The buttons can share one
   GND wire (pin 30).
 
+### Cascade controller (9 December)
+
+Chosen with **Input** on the Control page: **Cascade, simulated** (the model tank and its pump flow, works anywhere)
+or **Cascade: level + flow** (ultrasonic level and the WPSE470 on the rig). Code: `src/cascade.rs` (four tests), wired
+into `src/bin/ui/control.rs`.
+
+```text
+level setpoint -> [outer PID: level] -> flow setpoint (0..Max flow) -> [inner PI: flow] -> pump A
+                        ^ ultrasonic level, cm                              ^ flow sensor, l/min
+```
+
+- **Outer loop = the Tuning page as before** (mode, Kp/Ki/Kd, action, anti-windup, D filter). Its output is a
+  fraction of *Max flow*, so its gains are in the same units as the single level loop and the starting gains work.
+  The Kp/Ki/Kd panel buttons edit these.
+- **Inner loop:** a PI with its own *Kp flow* (default 0.020) and *Ki flow* (0.10), and *Max flow* (10 l/min), in a
+  section at the bottom of the Tuning page that appears only in cascade. No D: the flow reading is noisy. The output
+  limits limit the pump. Reset restores these too.
+- **Why it helps on the rig:** the inner loop absorbs what makes a pump's flow per percent uncertain (dead zone below
+  30–50 %, supply voltage sag, air in the line, head). In the simulator the pump is perfectly linear, so the cascade
+  looks about the same as the single loop there; the difference shows with real pumps.
+- **Speed:** the real flow sensor updates every 0.5 s, so the inner loop cannot be fast; the defaults were picked to
+  stay stable at that rate (the simulated flow reading gets the same 0.5 s lag). Keep the level loop several times
+  slower. Tune the inner loop first: Manual off, level setpoint fixed, watch the green flow line follow "flow Y" in the
+  status line.
+- **Anti-windup across loops:** while the pump is pinned at a limit and the flow is still short, the level loop's
+  integral is held, so it does not wind up while nothing can change.
+- **Manual:** both loops track the hand-set output (the level loop takes the measured flow as its output), so going
+  back to auto does not jump.
+- **On the rig, needs first:** both sensors reading, pump A working, flow calibrated (checklist step 7), and a pump
+  that delivers more than the flow the level needs (the status line shows it).
+
+### VMA409 picture (9 December)
+
+`docs/images/vma409.svg`, drawn from `src/vma409_svg.rs` in the same style as the pin pictures: the blue screw blocks
+(MOTOR A, power, MOTOR B), the 6-pin header with the ENA/ENB jumpers marked "off", the 78M05 and 5V_EN, and what each
+terminal connects to. A test checks its Pi pins against `src/pins.rs`. It is in IO-MAP's VMA409 section. All pictures
+are regenerated with `UPDATE_PINOUT=1 cargo test --lib svg`.
+
 ### Checklist for the next session on the Pi
 
 1. `git pull --ff-only`, rebuild, restart the UI.
@@ -459,6 +501,7 @@ written.
 7. Flow calibration: 1 litre into a jug, note "Pulses", put that in `PULSES_PER_LITRE` (`src/sensors/flow.rs`).
 8. Measure sensor-to-tank-bottom height for the ultrasonic.
 9. Level control in auto, then disturbance with pump B.
+10. Cascade: Input **Cascade: level + flow**; tune *Kp flow* / *Ki flow* first, then the level gains.
 
 ### Still to answer
 

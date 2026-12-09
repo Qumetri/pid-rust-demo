@@ -168,6 +168,17 @@ impl Pid {
         self.d_filtered = 0.0;
     }
 
+    /// The accumulated I term. The cascade controller (cascade.rs) reads
+    /// it before a step so it can undo that step's integral growth when
+    /// the inner loop cannot follow (anti-windup across two loops).
+    pub fn integral(&self) -> f64 {
+        self.integral
+    }
+
+    pub fn set_integral(&mut self, value: f64) {
+        self.integral = value;
+    }
+
     /// +1 or -1: the error's sign for the configured action.
     fn sign(&self) -> f64 {
         match self.options.action {

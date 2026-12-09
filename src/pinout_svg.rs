@@ -7,7 +7,7 @@
 //! The test at the bottom fails when a file is out of date. After any
 //! change to a pin table, regenerate them with:
 //!
-//!   UPDATE_PINOUT=1 cargo test --lib pinout
+//!   UPDATE_PINOUT=1 cargo test --lib svg
 //!
 //! and commit the new SVG together with the change.
 
@@ -190,7 +190,7 @@ pub fn render(layout: Layout) -> String {
             ],
         ),
     };
-    notes.push("Drawn from src/pins.rs by src/pinout_svg.rs. Regenerate: UPDATE_PINOUT=1 cargo test --lib pinout");
+    notes.push("Drawn from src/pins.rs by src/pinout_svg.rs. Regenerate: UPDATE_PINOUT=1 cargo test --lib svg");
     let height = notes_top + notes.len() as f64 * 20.0 + 10.0;
 
     let mut svg = String::new();
@@ -265,7 +265,7 @@ mod tests {
             let saved = std::fs::read_to_string(&path).unwrap_or_default();
             assert!(
                 saved == fresh,
-                "{} is out of date: run UPDATE_PINOUT=1 cargo test --lib pinout",
+                "{} is out of date: run UPDATE_PINOUT=1 cargo test --lib svg",
                 file(layout)
             );
         }

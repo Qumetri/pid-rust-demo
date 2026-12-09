@@ -126,6 +126,9 @@ pub const KD: i32 = 5;
 const D_FILTER: i32 = 6;
 const OUT_MIN: i32 = 7;
 const OUT_MAX: i32 = 8;
+const INNER_KP: i32 = 9;
+const INNER_KI: i32 = 10;
+const MAX_FLOW: i32 = 11;
 
 /// Put a confirmed value into the slider it belongs to.
 fn apply(window: &MainWindow, id: i32, value: f32) {
@@ -139,6 +142,9 @@ fn apply(window: &MainWindow, id: i32, value: f32) {
         D_FILTER => window.set_d_filter(value),
         OUT_MIN => window.set_out_min(value),
         OUT_MAX => window.set_out_max(value),
+        INNER_KP => window.set_inner_kp(value),
+        INNER_KI => window.set_inner_ki(value),
+        MAX_FLOW => window.set_max_flow(value),
         _ => return,
     }
     // The same path as moving a slider: the control thread gets every

@@ -64,8 +64,8 @@ for drawing, and only the UI thread touches the screen.
 
 | Page | What it does |
 |---|---|
-| **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, disturbance, and the choice of input (simulated tank, ultrasonic level, flow) and output (simulation only, pump A, DAC) |
-| **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits |
+| **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, disturbance, and the choice of input (simulated tank, ultrasonic level, flow, or a **cascade**: level loop → flow loop → pump, simulated or real) and output (simulation only, pump A, DAC) |
+| **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits. With a cascade input, also the inner flow loop's gains and the maximum flow |
 | **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet). **Current / Suggested** switches between today's wiring and the suggested plan with an external sensor port |
 | **Stats** | CPU (with a 60 s graph), memory, SD card, Ethernet/Wi-Fi, and power: under-voltage, throttling, core voltage, supply limits. It samples once a second, **only while the page is open** |
 
@@ -125,6 +125,10 @@ With the simulated tank on the Control page:
 - **Manual**, move the output, then back to **Auto**: the output continues smoothly from where you left it.
 - **All gains at zero** in mode `PI` or `PID`: the pump holds its last value, because the integral term remembers what
   it accumulated.
+- **Input `Cascade, simulated`**: the level loop now asks for a flow (green line on the plot, "flow X of Y l/min" in
+  the status line) and an inner PI loop drives the pump to deliver it. Lower *Max flow* on the Tuning page below what
+  the level needs (about 5 l/min at 20 cm) and the level can no longer reach the setpoint. See
+  `docs/PROJECT-NOTES.md` §12 "Cascade controller".
 
 ## Reading order
 
@@ -133,6 +137,7 @@ Start at the top. Each file builds on the ones before it.
 | File | What it is | Rust ideas it shows |
 |---|---|---|
 | `src/pid.rs` | The controller maths | structs, enums, `match`, `Option`, methods, unit tests |
+| `src/cascade.rs` | Two PIDs in a cascade (level → flow → pump) | composing structs, anti-windup across two loops |
 | `src/plant.rs` | The simulated tank | traits (interfaces), default methods |
 | `src/lib.rs` | What the library contains | modules, sharing code between programs |
 | `src/main.rs` | Terminal demo | `Result`, `Box<dyn Trait>`, threads, channels, ownership |
@@ -153,6 +158,8 @@ Start at the top. Each file builds on the ones before it.
 | To change | Look in |
 |---|---|
 | Starting gains, setpoint, mode | `starting_settings` in `src/bin/ui/main.rs` |
+| Cascade inner-loop defaults | `InnerTuning::default` in `src/cascade.rs` |
+| VMA409 wiring picture | the terminal table in `src/vma409_svg.rs` (then `UPDATE_PINOUT=1 cargo test --lib svg`) |
 | Control rate, plot length | `DT`, `HISTORY_SECONDS` in `src/bin/ui/control.rs` |
 | A sensor's pins, rate, units or range | `SENSORS` in `src/sensors/mod.rs`, plus the pin constant in that sensor's file |
 | Ultrasonic mounting height | `MOUNT_HEIGHT_CM` in `src/sensors/ultrasonic.rs` |
@@ -162,7 +169,7 @@ Start at the top. Each file builds on the ones before it.
 | Layout, slider ranges | `src/bin/ui/window.slint` |
 | Colour schemes, type sizes, spacing | `src/bin/ui/theme.slint` |
 | Sliders, switches, drop-downs, tabs | `src/bin/ui/widgets.slint` |
-| The pin plan shown on the Sensors page | `HEADER` (current) and `SUGGESTED` in `src/pins.rs`; then `UPDATE_PINOUT=1 cargo test --lib pinout` redraws `docs/images/pinout*.svg`, and update `docs/IO-MAP.md` |
+| The pin plan shown on the Sensors page | `HEADER` (current) and `SUGGESTED` in `src/pins.rs`; then `UPDATE_PINOUT=1 cargo test --lib svg` redraws `docs/images/pinout*.svg` (and `vma409.svg` from `src/vma409_svg.rs`), and update `docs/IO-MAP.md` |
 | Stats warning thresholds | `stat_rows` in `src/bin/ui/stats_page.rs` |
 | The simulated tank | `WaterTank::new` in `src/plant.rs` |
 | Adding a sensor | the steps at the top of `src/sensors/mod.rs` |

@@ -223,5 +223,5 @@
 <text x="40" y="828" font-size="12" fill="#586069">External port: EXT1–EXT4 through a 4-channel level shifter (LV 3.3 V, HV 5 V) to one socket with 5 V and GND. The pins never change.</text>
 <text x="40" y="848" font-size="12" fill="#586069">EXT1 pulses (flow), EXT2 one-wire (DHT-22, DS18B20), EXT3/EXT4 Trig/Echo (ultrasonic): the same GPIOs as today, plus GPIO27.</text>
 <text x="40" y="868" font-size="12" fill="#586069">The software would probe the port to find which sensor is plugged in (not written yet). Everything else is as in the current plan.</text>
-<text x="40" y="888" font-size="12" fill="#586069">Drawn from src/pins.rs by src/pinout_svg.rs. Regenerate: UPDATE_PINOUT=1 cargo test --lib pinout</text>
+<text x="40" y="888" font-size="12" fill="#586069">Drawn from src/pins.rs by src/pinout_svg.rs. Regenerate: UPDATE_PINOUT=1 cargo test --lib svg</text>
 </svg>

@@ -9,6 +9,7 @@
 //! and visible to its users.
 
 pub mod buttons;
+pub mod cascade;
 pub mod hw;
 pub mod keypad;
 pub mod outputs;
@@ -18,3 +19,4 @@ pub mod pins;
 pub mod plant;
 pub mod sensors;
 pub mod stats;
+pub mod vma409_svg;

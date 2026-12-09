@@ -69,6 +69,24 @@ pub fn badge(input: Input, board: &SensorBoard) -> Badge {
             kind: 0,
             text: "SIMULATED · no hardware".to_string(),
         },
+        Input::Cascade { simulated: true } => Badge {
+            kind: 0,
+            text: "SIMULATED · cascade".to_string(),
+        },
+        // Live only when both sensors are; otherwise the first one that
+        // is not explains why.
+        Input::Cascade { simulated: false } => {
+            for sensor in [SensorId::Ultrasonic, SensorId::Flow] {
+                let one = badge(Input::Sensor { sensor, signal: 0 }, board);
+                if one.kind != 1 {
+                    return one;
+                }
+            }
+            Badge {
+                kind: 1,
+                text: "LIVE · cascade: level + flow".to_string(),
+            }
+        }
         Input::Sensor { sensor, .. } => {
             let info = &SENSORS[sensor as usize];
             let status = board.lock().unwrap()[sensor as usize].clone();
@@ -113,6 +131,14 @@ mod tests {
             signal: 0,
         };
         assert_eq!(badge(input, &board).kind, 2);
+    }
+
+    #[test]
+    fn real_cascade_needs_both_sensors() {
+        let board = new_board();
+        let real = Input::Cascade { simulated: false };
+        assert_eq!(badge(real, &board).kind, 2);
+        assert_eq!(badge(Input::Cascade { simulated: true }, &board).kind, 0);
     }
 
     #[test]

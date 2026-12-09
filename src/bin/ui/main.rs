@@ -58,6 +58,7 @@ mod stats_page;
 use cards::{buttons_row, keypad_row, output_rows, sensor_rows, update_rows};
 use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN};
 use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
+use pid_rust_demo::cascade::InnerTuning;
 use pid_rust_demo::keypad::{self, KeyQueue, KeypadStatus};
 use pid_rust_demo::outputs::{self, Output, OutputBoard};
 use pid_rust_demo::pid::{Action, Gains, Mode, Options};
@@ -187,6 +188,7 @@ fn starting_settings(input: Input, output: Output) -> Settings {
         disturbance: 0.0,
         input,
         output,
+        inner: InnerTuning::default(),
     }
 }
 
@@ -204,6 +206,9 @@ fn show_starting_values(
     window.set_ki(initial.gains.ki as f32);
     window.set_kd(initial.gains.kd as f32);
     window.set_setpoint(initial.setpoint as f32);
+    window.set_inner_kp(initial.inner.kp as f32);
+    window.set_inner_ki(initial.inner.ki as f32);
+    window.set_max_flow(initial.inner.max_flow as f32);
 
     // A Slint "model" is a list the screen watches. `VecModel` is the
     // ready-made one backed by a Vec; `ModelRc` is the handle the window
@@ -333,6 +338,8 @@ fn connect_settings(
             window.set_pv_unit(input.unit().into());
             window.set_pv_max(input.max() as f32);
             window.set_setpoint(window.get_setpoint().min(input.max() as f32));
+            // The Tuning page shows the inner loop's settings only then.
+            window.set_cascade(matches!(input, Input::Cascade { .. }));
         }
 
         let settings = read_settings(&window, input, output);
@@ -379,6 +386,11 @@ fn read_settings(window: &MainWindow, input: Input, output: Output) -> Settings 
         disturbance: window.get_disturbance() as f64,
         input,
         output,
+        inner: InnerTuning {
+            kp: window.get_inner_kp() as f64,
+            ki: window.get_inner_ki() as f64,
+            max_flow: window.get_max_flow() as f64,
+        },
     }
 }
 
@@ -534,7 +546,7 @@ fn start_screen_updates(
                 Input::Sensor {
                     sensor: SensorId::Flow,
                     ..
-                }
+                } | Input::Cascade { simulated: false }
             );
             window.set_source_pulse(flow_pulse && flow_is_input);
 
@@ -576,6 +588,14 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
     window.set_setpoint_path(build_path(setpoints, pv_max, HISTORY_LEN).into());
     let outputs = history.iter().map(|s| s.output);
     window.set_output_path(build_path(outputs, 1.0, HISTORY_LEN).into());
+    // Cascade: the measured flow as a fourth line, 0..max flow.
+    let flow_path = if matches!(settings.input, Input::Cascade { .. }) {
+        let flows = history.iter().map(|s| s.flow);
+        build_path(flows, settings.inner.max_flow.max(0.1), HISTORY_LEN)
+    } else {
+        String::new()
+    };
+    window.set_flow_path(flow_path.into());
 
     // `.last()` returns an Option: the history is empty at first.
     if let Some(latest) = history.last() {

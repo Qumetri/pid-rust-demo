@@ -219,5 +219,5 @@
 <text x="826" y="752" font-size="13" fill="#24292e">Spare</text>
 <text x="40" y="798" font-size="12" fill="#586069">VMA409 IN1/IN3 are wired high and IN2/IN4 to GND (pumps run one way). The pumps and VMA409 have their own supply with a common GND.</text>
 <text x="40" y="818" font-size="12" fill="#586069">Keypad (3×4): columns are driven low one at a time, rows are read with pull-ups. Buttons: one leg to the GPIO, the other to GND (NO or NC).</text>
-<text x="40" y="838" font-size="12" fill="#586069">Drawn from src/pins.rs by src/pinout_svg.rs. Regenerate: UPDATE_PINOUT=1 cargo test --lib pinout</text>
+<text x="40" y="838" font-size="12" fill="#586069">Drawn from src/pins.rs by src/pinout_svg.rs. Regenerate: UPDATE_PINOUT=1 cargo test --lib svg</text>
 </svg>

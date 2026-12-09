@@ -28,6 +28,12 @@ pub trait Plant: Send {
     /// A trait method can have a default body. Plants without a
     /// disturbance simply inherit this one, which does nothing.
     fn set_disturbance(&mut self, _amount: f64) {}
+
+    /// What a flow sensor in the pump line would read, in litres per
+    /// minute. The cascade controller's inner loop uses it (cascade.rs).
+    fn inflow_lpm(&self) -> f64 {
+        0.0
+    }
 }
 
 /// A water tank filled by a pump, with a drain hole at the bottom.
@@ -42,6 +48,8 @@ pub struct WaterTank {
     drain_coeff: f64,
     /// Extra outflow from a second (drain) pump, 0.0..=1.0 of full power.
     disturbance: f64,
+    /// The pump's flow during the last step, cm^3 per second.
+    inflow: f64,
 }
 
 impl WaterTank {
@@ -52,6 +60,7 @@ impl WaterTank {
             pump_max_flow: 300.0,
             drain_coeff: 20.0,
             disturbance: 0.0,
+            inflow: 0.0,
         }
     }
 }
@@ -69,6 +78,7 @@ impl Default for WaterTank {
 impl Plant for WaterTank {
     fn step(&mut self, control: f64, dt: f64) {
         let inflow = control.clamp(0.0, 1.0) * self.pump_max_flow;
+        self.inflow = inflow;
 
         // Torricelli's law: outflow grows with the square root of the
         // level. This makes the tank non-linear, so the same gains behave
@@ -94,6 +104,10 @@ impl Plant for WaterTank {
 
     fn set_disturbance(&mut self, amount: f64) {
         self.disturbance = amount.clamp(0.0, 1.0);
+    }
+
+    fn inflow_lpm(&self) -> f64 {
+        self.inflow * 60.0 / 1000.0
     }
 }
 

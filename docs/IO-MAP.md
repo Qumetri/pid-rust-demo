@@ -11,7 +11,7 @@ for the controller. It complements [`PROJECT-NOTES.md`](PROJECT-NOTES.md). Check
 
 Both pin pictures, this one and the suggested plan in section 7, are drawn from the pin tables in `src/pins.rs` by
 `src/pinout_svg.rs`. `cargo test` fails while a picture is out of date. After any GPIO change, run
-`UPDATE_PINOUT=1 cargo test --lib pinout` and commit the SVGs with the change. The app's Sensors page shows the same two
+`UPDATE_PINOUT=1 cargo test --lib svg` and commit the SVGs with the change (this also redraws the VMA409 picture below). The app's Sensors page shows the same two
 plans under **Pin map** (switch **Current** / **Suggested**).
 
 ## 1. Roles in the PID demo
@@ -142,6 +142,11 @@ computer, F1–F5 stand for the five buttons, left to right.
 
 The VMA409 (an L298N board) does not make power for the pumps: it switches a **separate pump supply** on and off,
 1000 times a second, as told by the Pi's two 3.3 V PWM signals. The duty cycle sets each pump's speed.
+
+![VMA409 terminals and what each connects to](images/vma409.svg)
+
+The picture is drawn from the terminal table in `src/vma409_svg.rs` (a test checks that its Pi pins agree with
+`src/pins.rs`); regenerate it the same way as the pin pictures.
 
 ```mermaid
 flowchart LR
@@ -319,9 +324,15 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 
 ## 5. How the software uses them
 
-- **Controller input** (Control page, or Sensors page): Simulated tank, Ultrasonic level or Flow rate. The setpoint
-  slider and the plot take the unit and range of the chosen input. Switching resets the controller so the output
-  does not jump.
+- **Controller input** (Control page, or Sensors page): Simulated tank, Ultrasonic level, Flow rate, **Cascade,
+  simulated** or **Cascade: level + flow**. The setpoint slider and the plot take the unit and range of the chosen
+  input. Switching resets the controller so the output does not jump.
+- **Cascade** (`src/cascade.rs`): the level loop (the Tuning page's mode and gains) sets a flow setpoint, 0 to *Max
+  flow*; an inner PI loop (*Kp flow*, *Ki flow*, shown on the Tuning page only in cascade) sets pump A to deliver that
+  flow. The plot adds the measured flow as a green line; the status line shows "flow X of Y l/min". The real cascade
+  needs both the ultrasonic level and the flow reading: if either is stale, the output goes to 0 % and the status line
+  names the missing one. If the pump is at its limit and still short of the flow setpoint, the level loop's integral is
+  held (anti-windup across both loops).
 - **Output to** (Control page): Simulation only (nothing real moves), Pump A or DAC. The simulated tank always runs
   too. When Pump A is selected, Pump B follows the Disturbance slider.
 - **Auto/manual** (Control page): in manual the Output slider sets the output by hand. The controller tracks it,
@@ -341,8 +352,8 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Panel buttons on the real panel:** press each one and watch the Panel buttons card.
 - **External sensor port** (section 7): the socket, the level shifter and the autodetection.
 
-- **Cascade mode:** level controller → flow setpoint → flow controller → pump. Both sensors and pump A must work
-  first.
+- **Cascade on the rig:** written and tested against the simulator (section 5); trying it needs both sensors and
+  pump A working first, and the flow sensor calibrated.
 - **Feedforward:** level PID plus a correction from the measured flow of pump B.
 - **E-stop sense:** a driver for the planned pin above.
 - **Calibration settings** on screen, saved as profiles in TOML:

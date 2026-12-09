@@ -307,6 +307,8 @@ export component MainWindow inherits Window {
     in property <string> level-path;
     in property <string> setpoint-path;
     in property <string> output-path;
+    // Cascade only: the measured flow, 0 to the maximum flow ("" otherwise).
+    in property <string> flow-path;
     in property <string> status;
     // The newest measurement and output, for the big readout.
     in property <float> pv-value;
@@ -358,6 +360,12 @@ export component MainWindow inherits Window {
     in-out property <float> d-filter;
     in-out property <float> out-min: 0;
     in-out property <float> out-max: 1;
+    // The cascade's inner (flow) loop; its section on the Tuning page is
+    // shown only while `cascade` (a cascade input) is true.
+    in property <bool> cascade;
+    in-out property <float> inner-kp;
+    in-out property <float> inner-ki;
+    in-out property <float> max-flow: 10;
     callback settings-changed();
     callback sensor-toggled(int, bool);
     // Fired when a tab is tapped, so Rust can start or stop the stats.
@@ -527,6 +535,7 @@ export component MainWindow inherits Window {
                             background: Theme.grid;
                         }
                         PlotLine { commands: root.output-path; stroke: Theme.output-line; }
+                        PlotLine { commands: root.flow-path; stroke: Theme.good; stroke-width: 1.5px; }
                         PlotLine { commands: root.setpoint-path; stroke: Theme.ink; stroke-width: 1.5px; }
                         PlotLine { commands: root.level-path; stroke: Theme.accent; stroke-width: 2.5px; }
                         // Scale of the measurement axis
@@ -559,6 +568,22 @@ export component MainWindow inherits Window {
                     }
                     Text {
                         text: item.name;
+                        font-size: Theme.t-tiny;
+                        color: Theme.muted;
+                    }
+                }
+                // The fourth line, only in cascade.
+                if root.cascade: HorizontalLayout {
+                    spacing: 5px;
+                    Rectangle {
+                        width: 14px;
+                        height: 3px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 1.5px;
+                        background: Theme.good;
+                    }
+                    Text {
+                        text: "Flow (0–" + root.max-flow.round() + " l/min)";
                         font-size: Theme.t-tiny;
                         color: Theme.muted;
                     }
@@ -639,7 +664,7 @@ export component MainWindow inherits Window {
                 padding: Theme.gutter;
                 spacing: 6px;
 
-                Heading { text: "Mode"; }
+                Heading { text: root.cascade ? "Mode (outer loop: level)" : "Mode"; }
                 Segmented {
                     options: ["P", "PI", "PD", "PID"];
                     current <=> root.mode-index;
@@ -725,6 +750,47 @@ export component MainWindow inherits Window {
                     suffix: " %";
                     value <=> root.out-max;
                     changed => { root.settings-changed(); }
+                }
+
+                // Only with a cascade input (cascade.rs): the gains above
+                // tune the level loop, whose output is a flow setpoint;
+                // these tune the flow loop that drives the pump.
+                if root.cascade: VerticalLayout {
+                    spacing: 6px;
+                    Heading { text: "Cascade: inner loop (flow)"; }
+                    Text {
+                        text: "The level loop above asks for a flow, 0 to Max flow; this PI loop sets the pump to deliver it. Keep it several times faster than the level loop.";
+                        font-size: Theme.t-small;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    TuneSlider {
+                        field: 9;
+                        label: "Kp flow";
+                        note: "pump per l/min";
+                        maximum: 0.2;
+                        decimals: 3;
+                        value <=> root.inner-kp;
+                        changed => { root.settings-changed(); }
+                    }
+                    TuneSlider {
+                        field: 10;
+                        label: "Ki flow";
+                        note: "integral";
+                        maximum: 1;
+                        value <=> root.inner-ki;
+                        changed => { root.settings-changed(); }
+                    }
+                    TuneSlider {
+                        field: 11;
+                        label: "Max flow";
+                        note: "l/min, top request";
+                        minimum: 1;
+                        maximum: 30;
+                        decimals: 1;
+                        value <=> root.max-flow;
+                        changed => { root.settings-changed(); }
+                    }
                 }
             }
         }

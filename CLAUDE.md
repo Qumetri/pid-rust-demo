@@ -9,5 +9,6 @@ sensors.
 
 - Pull first: `git fetch && git status -sb`, then `git pull --ff-only` (the project is worked on from a server, a Mac
   and the Pi).
-- After any GPIO change in `src/pins.rs`: `UPDATE_PINOUT=1 cargo test --lib pinout` and commit the SVGs with it.
+- After any GPIO change in `src/pins.rs` (or a VMA409 change in `src/vma409_svg.rs`): `UPDATE_PINOUT=1 cargo test --lib svg`
+  and commit the SVGs with it.
 - `cargo test` and `cargo clippy --all-targets` before committing.

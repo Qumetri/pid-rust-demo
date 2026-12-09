@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="730" viewBox="0 0 1080 730" font-family="Helvetica, Arial, sans-serif">
+<rect width="1080" height="730" fill="#ffffff"/>
+<text x="540.0" y="38" text-anchor="middle" font-size="22" font-weight="bold" fill="#24292e">VMA409 (L298N) motor driver: how it connects</text>
+<text x="540.0" y="62" text-anchor="middle" font-size="13" fill="#586069">Schematic layout, not to scale. Makers print VMS / GND / 5V in different orders: read the print before connecting.</text>
+<text x="540.0" y="82" text-anchor="middle" font-size="13" fill="#586069">12 V into the 5V screw destroys the regulator.</text>
+<rect x="370.0" y="110" width="340" height="384" rx="10" fill="#2f363d"/>
+<rect x="370.0" y="142" width="44" height="76" rx="4" fill="#1f5fa8"/>
+<text x="422.0" y="184.0" font-size="11" font-weight="bold" fill="#c9d1d9">MOTOR A</text>
+<rect x="370.0" y="244" width="44" height="116" rx="4" fill="#1f5fa8"/>
+<text x="422.0" y="306.0" font-size="11" font-weight="bold" fill="#c9d1d9">POWER</text>
+<rect x="370.0" y="386" width="44" height="76" rx="4" fill="#1f5fa8"/>
+<text x="422.0" y="428.0" font-size="11" font-weight="bold" fill="#c9d1d9">MOTOR B</text>
+<rect x="673.0" y="185" width="30" height="234" rx="3" fill="#0d1117"/>
+<rect x="634.0" y="194.0" width="30" height="16" rx="3" fill="none" stroke="#ff7b72" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="649.0" y="188.0" text-anchor="middle" font-size="11" fill="#ff7b72">jumper off</text>
+<rect x="634.0" y="394.0" width="30" height="16" rx="3" fill="none" stroke="#ff7b72" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="649.0" y="426.0" text-anchor="middle" font-size="11" fill="#ff7b72">jumper off</text>
+<rect x="520.0" y="145" width="90" height="110" rx="4" fill="#57606a"/>
+<line x1="530.0" y1="153" x2="530.0" y2="247" stroke="#8b949e" stroke-width="3"/>
+<line x1="544.0" y1="153" x2="544.0" y2="247" stroke="#8b949e" stroke-width="3"/>
+<line x1="558.0" y1="153" x2="558.0" y2="247" stroke="#8b949e" stroke-width="3"/>
+<line x1="572.0" y1="153" x2="572.0" y2="247" stroke="#8b949e" stroke-width="3"/>
+<line x1="586.0" y1="153" x2="586.0" y2="247" stroke="#8b949e" stroke-width="3"/>
+<line x1="600.0" y1="153" x2="600.0" y2="247" stroke="#8b949e" stroke-width="3"/>
+<text x="565.0" y="273" text-anchor="middle" font-size="12" font-weight="bold" fill="#ffffff">L298N</text>
+<rect x="520.0" y="331" width="40" height="22" rx="2" fill="#0d1117"/>
+<text x="540.0" y="346" text-anchor="middle" font-size="10" fill="#c9d1d9">78M05</text>
+<rect x="578.0" y="335.0" width="26" height="14" rx="3" fill="#2ea043"/>
+<text x="591.0" y="367" text-anchor="middle" font-size="10" fill="#c9d1d9">5V_EN</text>
+<circle cx="392.0" cy="160" r="11" fill="#c9ced6" stroke="#8b949e"/>
+<line x1="386.0" y1="154.0" x2="398.0" y2="166.0" stroke="#57606a" stroke-width="2.5"/>
+<rect x="274.0" y="148" width="74" height="24" rx="4" fill="#0e7490" stroke="#d1d5da"/>
+<text x="311.0" y="164" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">OUT1</text>
+<line x1="348.0" y1="160" x2="381.0" y2="160" stroke="#8b949e" stroke-width="1.5"/>
+<text x="264.0" y="164" text-anchor="end" font-size="13" fill="#24292e">Pump A (fills the tank)</text>
+<circle cx="392.0" cy="200" r="11" fill="#c9ced6" stroke="#8b949e"/>
+<line x1="386.0" y1="194.0" x2="398.0" y2="206.0" stroke="#57606a" stroke-width="2.5"/>
+<rect x="274.0" y="188" width="74" height="24" rx="4" fill="#0e7490" stroke="#d1d5da"/>
+<text x="311.0" y="204" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">OUT2</text>
+<line x1="348.0" y1="200" x2="381.0" y2="200" stroke="#8b949e" stroke-width="1.5"/>
+<text x="264.0" y="204" text-anchor="end" font-size="13" fill="#24292e">Pump A, other lead (swap if weak)</text>
+<circle cx="392.0" cy="262" r="11" fill="#c9ced6" stroke="#8b949e"/>
+<line x1="386.0" y1="256.0" x2="398.0" y2="268.0" stroke="#57606a" stroke-width="2.5"/>
+<rect x="274.0" y="250" width="74" height="24" rx="4" fill="#b31d28" stroke="#d1d5da"/>
+<text x="311.0" y="266" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">VMS</text>
+<line x1="348.0" y1="262" x2="381.0" y2="262" stroke="#8b949e" stroke-width="1.5"/>
+<text x="264.0" y="266" text-anchor="end" font-size="13" fill="#24292e">Pump supply + via 2–3 A fuse and e-stop</text>
+<circle cx="392.0" cy="302" r="11" fill="#c9ced6" stroke="#8b949e"/>
+<line x1="386.0" y1="296.0" x2="398.0" y2="308.0" stroke="#57606a" stroke-width="2.5"/>
+<rect x="274.0" y="290" width="74" height="24" rx="4" fill="#24292e" stroke="#d1d5da"/>
+<text x="311.0" y="306" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GND</text>
+<line x1="348.0" y1="302" x2="381.0" y2="302" stroke="#8b949e" stroke-width="1.5"/>
+<text x="264.0" y="306" text-anchor="end" font-size="13" fill="#24292e">Pump supply − and Pi GND, pin 34</text>
+<circle cx="392.0" cy="342" r="11" fill="#c9ced6" stroke="#8b949e"/>
+<line x1="386.0" y1="336.0" x2="398.0" y2="348.0" stroke="#57606a" stroke-width="2.5"/>
+<rect x="274.0" y="330" width="74" height="24" rx="4" fill="#ffffff" stroke="#d1d5da"/>
+<text x="311.0" y="346" text-anchor="middle" font-size="12" font-weight="bold" fill="#586069">5V</text>
+<line x1="348.0" y1="342" x2="381.0" y2="342" stroke="#8b949e" stroke-width="1.5"/>
+<text x="264.0" y="346" text-anchor="end" font-size="13" fill="#586069">Nothing (an output while 5V_EN is on)</text>
+<circle cx="392.0" cy="404" r="11" fill="#c9ced6" stroke="#8b949e"/>
+<line x1="386.0" y1="398.0" x2="398.0" y2="410.0" stroke="#57606a" stroke-width="2.5"/>
+<rect x="274.0" y="392" width="74" height="24" rx="4" fill="#0e7490" stroke="#d1d5da"/>
+<text x="311.0" y="408" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">OUT3</text>
+<line x1="348.0" y1="404" x2="381.0" y2="404" stroke="#8b949e" stroke-width="1.5"/>
+<text x="264.0" y="408" text-anchor="end" font-size="13" fill="#24292e">Pump B (drains the tank)</text>
+<circle cx="392.0" cy="444" r="11" fill="#c9ced6" stroke="#8b949e"/>
+<line x1="386.0" y1="438.0" x2="398.0" y2="450.0" stroke="#57606a" stroke-width="2.5"/>
+<rect x="274.0" y="432" width="74" height="24" rx="4" fill="#0e7490" stroke="#d1d5da"/>
+<text x="311.0" y="448" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">OUT4</text>
+<line x1="348.0" y1="444" x2="381.0" y2="444" stroke="#8b949e" stroke-width="1.5"/>
+<text x="264.0" y="448" text-anchor="end" font-size="13" fill="#24292e">Pump B, other lead</text>
+<rect x="681.0" y="195.0" width="14" height="14" fill="#d4af37"/>
+<rect x="732.0" y="190" width="74" height="24" rx="4" fill="#6f42c1" stroke="#d1d5da"/>
+<text x="769.0" y="206" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">ENA</text>
+<line x1="695.0" y1="202" x2="732.0" y2="202" stroke="#8b949e" stroke-width="1.5"/>
+<text x="816.0" y="206" text-anchor="start" font-size="13" fill="#24292e">Pi GPIO12, pin 32: pump A speed</text>
+<rect x="681.0" y="235.0" width="14" height="14" fill="#d4af37"/>
+<rect x="732.0" y="230" width="74" height="24" rx="4" fill="#e36209" stroke="#d1d5da"/>
+<text x="769.0" y="246" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">IN1</text>
+<line x1="695.0" y1="242" x2="732.0" y2="242" stroke="#8b949e" stroke-width="1.5"/>
+<text x="816.0" y="246" text-anchor="start" font-size="13" fill="#24292e">Pi 3.3 V, pin 17 (one wire to IN1 and IN3)</text>
+<rect x="681.0" y="275.0" width="14" height="14" fill="#d4af37"/>
+<rect x="732.0" y="270" width="74" height="24" rx="4" fill="#24292e" stroke="#d1d5da"/>
+<text x="769.0" y="286" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">IN2</text>
+<line x1="695.0" y1="282" x2="732.0" y2="282" stroke="#8b949e" stroke-width="1.5"/>
+<text x="816.0" y="286" text-anchor="start" font-size="13" fill="#24292e">GND (the board's header GND)</text>
+<rect x="681.0" y="315.0" width="14" height="14" fill="#d4af37"/>
+<rect x="732.0" y="310" width="74" height="24" rx="4" fill="#e36209" stroke="#d1d5da"/>
+<text x="769.0" y="326" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">IN3</text>
+<line x1="695.0" y1="322" x2="732.0" y2="322" stroke="#8b949e" stroke-width="1.5"/>
+<text x="816.0" y="326" text-anchor="start" font-size="13" fill="#24292e">Pi 3.3 V, pin 17</text>
+<rect x="681.0" y="355.0" width="14" height="14" fill="#d4af37"/>
+<rect x="732.0" y="350" width="74" height="24" rx="4" fill="#24292e" stroke="#d1d5da"/>
+<text x="769.0" y="366" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">IN4</text>
+<line x1="695.0" y1="362" x2="732.0" y2="362" stroke="#8b949e" stroke-width="1.5"/>
+<text x="816.0" y="366" text-anchor="start" font-size="13" fill="#24292e">GND (the board's header GND)</text>
+<rect x="681.0" y="395.0" width="14" height="14" fill="#d4af37"/>
+<rect x="732.0" y="390" width="74" height="24" rx="4" fill="#6f42c1" stroke="#d1d5da"/>
+<text x="769.0" y="406" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">ENB</text>
+<line x1="695.0" y1="402" x2="732.0" y2="402" stroke="#8b949e" stroke-width="1.5"/>
+<text x="816.0" y="406" text-anchor="start" font-size="13" fill="#24292e">Pi GPIO13, pin 33: pump B speed</text>
+<rect x="160" y="534" width="18" height="18" rx="3" fill="#b31d28" stroke="#d1d5da"/>
+<text x="186" y="548" font-size="13" fill="#24292e">Pump supply 7–12 V</text>
+<rect x="430" y="534" width="18" height="18" rx="3" fill="#24292e" stroke="#d1d5da"/>
+<text x="456" y="548" font-size="13" fill="#24292e">Ground (common)</text>
+<rect x="700" y="534" width="18" height="18" rx="3" fill="#6f42c1" stroke="#d1d5da"/>
+<text x="726" y="548" font-size="13" fill="#24292e">PWM from the Pi</text>
+<rect x="160" y="564" width="18" height="18" rx="3" fill="#e36209" stroke="#d1d5da"/>
+<text x="186" y="578" font-size="13" fill="#24292e">Pi 3.3 V (fixed high)</text>
+<rect x="430" y="564" width="18" height="18" rx="3" fill="#0e7490" stroke="#d1d5da"/>
+<text x="456" y="578" font-size="13" fill="#24292e">To a pump</text>
+<rect x="700" y="564" width="18" height="18" rx="3" fill="#ffffff" stroke="#d1d5da"/>
+<text x="726" y="578" font-size="13" fill="#24292e">Leave unconnected</text>
+<text x="40" y="620" font-size="12" fill="#586069">Pi header: 32 → ENA, 33 → ENB, 17 → IN1 and IN3, 34 → GND. Pins 32, 33 and 34 sit side by side: one 3-wire lead.</text>
+<text x="40" y="640" font-size="12" fill="#586069">Remove the ENA and ENB jumpers, or the pumps run flat out. Keep 5V_EN on for 7–12 V, take it off above 12 V or with a 5 V supply.</text>
+<text x="40" y="660" font-size="12" fill="#586069">The pump current flows only between the supply and the blue screws; the wire to Pi pin 34 is just the signals' reference.</text>
+<text x="40" y="680" font-size="12" fill="#586069">The e-stop must cut the VMS line, so the pumps stop whatever the software does. Twist each pump's two wires together.</text>
+<text x="40" y="700" font-size="12" fill="#586069">Drawn from src/vma409_svg.rs; details in docs/IO-MAP.md "VMA409 motor driver". Regenerate: UPDATE_PINOUT=1 cargo test --lib svg</text>
+</svg>
