@@ -55,7 +55,7 @@ mod plot;
 mod source;
 mod stats_page;
 
-use cards::{buttons_row, keypad_row, output_rows, sensor_rows, update_rows};
+use cards::{buttons_row, detected_row, keypad_row, output_rows, sensor_rows, update_rows};
 use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN};
 use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
 use pid_rust_demo::cascade::InnerTuning;
@@ -158,6 +158,8 @@ fn main() -> Result<(), slint::PlatformError> {
         buttons: button_queue,
         button_status,
         panel,
+        // Watches the external port and lists what is connected (detect.rs).
+        detected: pid_rust_demo::detect::start_watch(&board),
     };
     let _timer = start_screen_updates(&window, &shared, &board, &output_board, &latest_stats, keys);
 
@@ -525,6 +527,8 @@ struct Keys {
     buttons: ButtonQueue,
     button_status: ButtonStatus,
     panel: Rc<panel::Panel>,
+    /// The port watcher's latest result, for the Detected sensors card.
+    detected: pid_rust_demo::detect::SharedDetected,
 }
 
 /// On a computer, F1–F5 stand for the five panel buttons (window.slint).
@@ -624,6 +628,10 @@ fn start_screen_updates(
             let buttons_card = buttons_row(&keys.button_status);
             if window.get_buttons_card() != buttons_card {
                 window.set_buttons_card(buttons_card);
+            }
+            let detected_card = detected_row(&keys.detected);
+            if window.get_detected_card() != detected_card {
+                window.set_detected_card(detected_card);
             }
             update_stats_page(&window, &latest_stats, &stats_model, &mut cpu_history);
         },

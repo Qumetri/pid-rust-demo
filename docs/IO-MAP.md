@@ -372,37 +372,79 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 ![Suggested pin plan with an external sensor port](images/pinout-suggested.svg)
 
 This plan is **not wired yet**: today's wiring (section 2) stays as it is. It brings four fixed GPIOs out to one socket
-on the box, so sensors outside the box (the ultrasonic sensor above the tank, the flow sensor in the pump line) plug in
-with one cable. The pins on the socket never change.
+on the box, so sensors outside the box (the ultrasonic sensor above the tank, the flow sensor in the pump line, I²C
+sensors such as the GY-521) plug in with one cable. The pins on the socket never change; what they carry is detected.
 
-| Port line | GPIO | Pi pin | Meant for |
+| Port line | GPIO | Pi pin | Carries |
 |---|---|---|---|
-| EXT1 | 17 | 11 | Pulse sensors: the flow sensor (today's flow pin) |
-| EXT2 | 27 | 13 | One-wire sensors: DHT-22, DS18B20 (was the spare button pin) |
-| EXT3 | 23 | 16 | Ultrasonic Trig (today's pin) |
-| EXT4 | 24 | 18 | Ultrasonic Echo (today's pin) |
-| 5 V | — | 4 | Power for the port's sensors and the level shifter's high side |
+| EXT1 | 17 | 11 | Pulses: the flow sensor (today's flow pin), signal through its 10 kΩ / 20 kΩ divider |
+| EXT2 | 27 | 13 | One-wire: DHT-22 or DS18B20 (was the spare button pin) |
+| EXT3 | 23 | 16 | Ultrasonic Trig (today's pin) **or** I²C SDA |
+| EXT4 | 24 | 18 | Ultrasonic Echo (today's pin) **or** I²C SCL |
+| 3.3 V | — | 17 | Power for everything on EXT2–EXT4 |
+| 5 V | — | 4 | Power for the flow sensor only |
 | GND | — | 14 | Ground |
 
 The flow sensor and the ultrasonic sensor keep their GPIOs, so moving them to the port is only a matter of wiring:
-no code changes. Water flow and ultrasound are the minimum the port must carry, and they fit with EXT2 still free.
+no code changes.
 
-**Level shifter:** the four lines go through a 4-channel bidirectional shifter (BSS138 module: LV = 3.3 V from pin 17,
-HV = 5 V). Sensors on the port then run on 5 V and need no dividers, and the Pi's pins are never exposed to 5 V. This
-replaces the flow divider and the "ultrasonic on 3.3 V" rule.
+**EXT3/EXT4 do two jobs.** As plain GPIOs they carry the ultrasonic sensor. For I²C sensors, the kernel's software
+I²C (the `i2c-gpio` overlay) turns the same two wires into a bus, `/dev/i2c-3`; its default pins are exactly GPIO23
+(SDA) and GPIO24 (SCL). It is loaded and removed at run time:
 
-**Socket:** any 6-pin or larger connector works (GX16, M12, or RJ45 with 8 wires, leaving 2 spare for a second GND
-and, later, I²C). I²C stays on the board for now; an I²C extender can bring it to the box later on the same pins
-(GPIO2/3), with no change to this plan.
+```
+sudo dtoverlay i2c-gpio i2c_gpio_sda=23 i2c_gpio_scl=24 bus=3   # EXT3/EXT4 become I²C
+sudo dtoverlay -r i2c-gpio                                       # back to plain GPIOs
+```
 
-**Autodetection (not written yet).** With fixed lines, the program can probe what is connected:
+The board's own I²C bus (GPIO2/3) is not on the port. With the DAC dropped and the GY-521 moving to the port, nothing
+needs it inside the box any more.
+
+**No level shifter.** The Pi's pins take 3.3 V at most, so:
+- everything on EXT2–EXT4 runs on the port's **3.3 V**: ultrasonic (RCWL-1601 works on 3.3 V), DHT-22, DS18B20 and
+  I²C modules;
+- I²C modules must pull SDA and SCL up to **3.3 V**, never 5 V. The GY-521 does (its pull-ups go to its own 3.3 V
+  regulator). A module powered from 5 V with pull-ups to 5 V would put 5 V on the Pi's pins;
+- the flow sensor needs 4.7–15 V, so it runs on the port's 5 V and its signal keeps the 10 kΩ / 20 kΩ divider, on the
+  box side of the socket.
+
+**Several I²C sensors on one bus.** Yes: solder them onto the same four wires (SDA, SCL, 3.3 V, GND), in a chain or a
+star. Rules:
+- every device needs a **different address**. Many modules have an address pin or jumper (GY-521: AD0 gives 0x68 or
+  0x69). Two identical chips with a fixed address need a multiplexer (TCA9548A);
+- **pull-ups add up.** Each module's pull-ups are in parallel; the total should stay above about 1 kΩ. Two or three
+  modules with 2.2–10 kΩ each are fine. With more, remove some modules' pull-up resistors. With none at all (bare
+  chips), add 4.7 kΩ from SDA and from SCL to 3.3 V;
+- **keep the cable short**, about 1 m in total at the default 100 kHz. For longer cables, slow the bus down:
+  `i2c_gpio_delay_us=10` gives about 25 kHz.
+
+**Socket:** 7 pins are needed (EXT1–EXT4, 3.3 V, 5 V, GND): GX16-8, M12 8-pin, or RJ45 with 8 wires, leaving one
+spare for a second GND.
+
+**Autodetection (draft: `src/detect.rs`).** Each line is asked "is the sensor I expect answering?"; idle levels prove
+nothing (an empty line and an idle sensor can read the same).
 
 | Check | Lines | Result |
 |---|---|---|
-| Send a 10 µs Trig pulse, wait for an Echo pulse of 0.15–25 ms | EXT3 → EXT4 | Ultrasonic sensor |
-| DHT start signal, look for its 80 µs low / 80 µs high answer | EXT2 | DHT-22 |
-| One-wire reset, look for a presence pulse | EXT2 | DS18B20 |
-| Count edges on an input | EXT1 | A pulse sensor (the flow sensor only shows itself while water flows) |
+| 10 µs Trig pulse, an Echo pulse must come back | EXT3 → EXT4 | Ultrasonic sensor |
+| Otherwise, if both lines read high against the Pi's weak pull-down (I²C modules bring pull-ups): load the I²C overlay, probe addresses 0x08–0x77, read identity registers | EXT3/EXT4 | Each I²C device, named where known (MPU6050, BME280/BMP280, VL53L0X, ADS1115; BH1750 by address). With none found, the overlay is removed again |
+| Kernel one-wire driver lists a `28-…` device | EXT2 | DS18B20 (needs `dtoverlay=w1-gpio,gpiopin=27`) |
+| Kernel DHT driver `dht11@1b` is loaded | EXT2 | DHT-22 driver present (needs `dtoverlay=dht11,gpiopin=27`) |
+| Pulses within 0.5 s | EXT1 | A pulse sensor. The flow sensor only shows itself while water flows |
 
-The Sensors page would then show which sensor is on the port and offer it as the controller input.
+A Trig pulse on an I²C bus is harmless (the chips see a start and a stop with no address), and I²C traffic on the
+ultrasonic's Trig only makes it ping. Try it on the Pi with:
 
+```
+sudo systemctl stop pid-ui          # the UI holds the GPIO lines
+cargo run --release --bin port-scan
+sudo systemctl start pid-ui
+```
+
+**In the app:** a port watcher thread (`detect::start_watch`) looks every 3 s and fills the **Detected sensors** card
+at the top of the Sensors page. It reads the flow, ultrasonic and DHT state from the sensor threads (answering means
+connected) and scans the board's I²C bus. When the ultrasonic has been silent for two looks, it borrows GPIO23/24
+from the ultrasonic thread (`ultrasonic::lend_lines`), checks for I²C pull-ups and, if there are some, switches the
+lines to I²C and lists the devices; with no pull-ups it gives the lines back and looks again 20 s later. When the I²C
+devices are gone (two empty scans), it removes the overlay and the ultrasonic gets its lines back. The GY-521 driver
+looks on the board's bus and then on the port's, so its card works wherever it is plugged in.

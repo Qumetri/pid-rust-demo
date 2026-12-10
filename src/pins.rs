@@ -222,17 +222,22 @@ pub const HEADER: [Pin; 40] = [
 ];
 
 /// The suggested future plan: the same as `HEADER`, plus an external
-/// sensor port. Four GPIOs (EXT1–EXT4) go through a 4-channel level
-/// shifter (3.3 V <-> 5 V) to a socket on the box with 5 V and GND, so 5 V
-/// sensors plug in directly. The port reuses today's flow and ultrasonic
+/// sensor port. Four GPIOs (EXT1–EXT4) go to a socket on the box with
+/// 3.3 V, 5 V and GND. There is no level shifter: sensors on EXT2–EXT4
+/// run on 3.3 V, and the 5 V flow sensor keeps its divider. The port
+/// reuses today's flow and ultrasonic
 /// pins, so the current wiring keeps working as it is; the spare button
-/// pin becomes EXT2. Pins and roles stay fixed; which sensor is plugged in
-/// would be detected by the software (not written yet: docs/IO-MAP.md).
+/// pin becomes EXT2. EXT3/EXT4 are a dual-use pair: ultrasonic Trig/Echo
+/// as plain GPIOs, or an I²C bus (the kernel's software I²C, the
+/// `i2c-gpio` overlay, whose default pins are exactly GPIO23/24) for any
+/// number of I²C sensors with different addresses; the GY-521 moves there
+/// and the DAC is dropped. Which sensor is plugged in is detected by the
+/// software (src/detect.rs, draft).
 pub const SUGGESTED: [Pin; 40] = [
     pin(1, "3V3", "DHT-22", Power3v3, &[Dht22]),
     pin(2, "5V", "Display", Power5v, &[Display]),
     pin(3, "GPIO2", "I²C SDA", Signal, &[I2c]),
-    pin(4, "5V", "Port 5 V, shifter HV", Power5v, &[External]),
+    pin(4, "5V", "Port 5 V (flow sensor)", Power5v, &[External]),
     pin(5, "GPIO3", "I²C SCL", Signal, &[I2c]),
     pin(6, "GND", "Display", Ground, &[Display]),
     pin(7, "GPIO4", "DHT-22 data", Signal, &[Dht22]),
@@ -244,9 +249,9 @@ pub const SUGGESTED: [Pin; 40] = [
     planned(13, "GPIO27", "EXT2 one-wire", &[External]),
     pin(14, "GND", "Port GND", Ground, &[External]),
     planned(15, "GPIO22", "E-stop sense", &[EStop]),
-    pin(16, "GPIO23", "EXT3 Trig", Signal, &[External, Ultrasonic]),
-    pin(17, "3V3", "DAC, IMU, shifter, VMA409 IN1/IN3", Power3v3, &[I2c, External, PumpA, PumpB]),
-    pin(18, "GPIO24", "EXT4 Echo", Signal, &[External, Ultrasonic]),
+    pin(16, "GPIO23", "EXT3 Trig / I²C SDA", Signal, &[External, Ultrasonic, I2c]),
+    pin(17, "3V3", "Port 3.3 V, VMA409 IN1/IN3", Power3v3, &[External, PumpA, PumpB]),
+    pin(18, "GPIO24", "EXT4 Echo / I²C SCL", Signal, &[External, Ultrasonic, I2c]),
     pin(19, "GPIO10", "Keypad row 1", Signal, &[Keypad]),
     pin(20, "GND", "", Ground, &[]),
     pin(21, "GPIO9", "Keypad row 2", Signal, &[Keypad]),

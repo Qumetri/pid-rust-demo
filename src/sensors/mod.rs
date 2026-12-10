@@ -354,6 +354,17 @@ fn run_sensor(info: &'static SensorInfo, board: SensorBoard) {
             continue;
         }
 
+        // The port detector has borrowed the ultrasonic's lines (EXT3/EXT4
+        // as an I²C bus, or a quick look for one): let go of them.
+        if info.id == SensorId::Ultrasonic && ultrasonic::lines_lent() {
+            driver = None;
+            board.lock().unwrap()[index].error =
+                Some("EXT3/EXT4 in use as I²C bus".to_string());
+            thread::sleep(Duration::from_millis(100));
+            next = Instant::now();
+            continue;
+        }
+
         // Open lazily, and retry once a second if it fails: the user may
         // still be wiring the sensor or loading its kernel driver.
         if driver.is_none() {
@@ -546,6 +557,20 @@ mod tests {
     }
 
     #[test]
+    fn counterpart_switches_between_real_and_simulated() {
+        for input in inputs() {
+            let other = input.counterpart();
+            assert_ne!(input.is_simulated(), other.is_simulated(), "{input:?}");
+            // Every counterpart is a choice in the drop-down.
+            assert!(inputs().contains(&other), "{other:?}");
+        }
+        // Simulated -> real -> simulated comes back to the start.
+        let sim = Input::Cascade { simulated: true };
+        assert_eq!(sim.counterpart().counterpart(), sim);
+        assert_eq!(Input::SimulatedTank.counterpart().counterpart(), Input::SimulatedTank);
+    }
+
+    #[test]
     fn stale_values_are_not_used() {
         let status = SensorStatus {
             enabled: true,
@@ -559,20 +584,6 @@ mod tests {
             status.health(Duration::from_secs(1)),
             Health::Failing("no recent reading".to_string())
         );
-    }
-
-    #[test]
-    fn counterpart_switches_between_real_and_simulated() {
-        for input in inputs() {
-            let other = input.counterpart();
-            assert_ne!(input.is_simulated(), other.is_simulated(), "{input:?}");
-            // Every counterpart is a choice in the drop-down.
-            assert!(inputs().contains(&other), "{other:?}");
-        }
-        // Simulated -> real -> simulated comes back to the start.
-        let sim = Input::Cascade { simulated: true };
-        assert_eq!(sim.counterpart().counterpart(), sim);
-        assert_eq!(Input::SimulatedTank.counterpart().counterpart(), Input::SimulatedTank);
     }
 
     #[test]

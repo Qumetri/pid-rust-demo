@@ -22,7 +22,7 @@
 <text x="516.0" y="124" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">4</text>
 <rect x="546.0" y="109" width="74" height="22" rx="4" fill="#d73a49" stroke="#d1d5da"/>
 <text x="583.0" y="125" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">5 V</text>
-<text x="630.0" y="125" text-anchor="start" font-size="13" fill="#24292e">Port 5 V, shifter HV</text>
+<text x="630.0" y="125" text-anchor="start" font-size="13" fill="#24292e">Port 5 V (flow sensor)</text>
 <circle cx="484.0" cy="150" r="9" fill="#d4af37"/>
 <text x="484.0" y="154" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">5</text>
 <rect x="380.0" y="139" width="74" height="22" rx="4" fill="#0366d6" stroke="#d1d5da"/>
@@ -81,17 +81,17 @@
 <text x="516.0" y="304" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">16</text>
 <rect x="546.0" y="289" width="74" height="22" rx="4" fill="#b07d00" stroke="#d1d5da"/>
 <text x="583.0" y="305" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO23</text>
-<text x="630.0" y="305" text-anchor="start" font-size="13" fill="#24292e">EXT3 Trig</text>
+<text x="630.0" y="305" text-anchor="start" font-size="13" fill="#24292e">EXT3 Trig / I²C SDA</text>
 <circle cx="484.0" cy="330" r="9" fill="#d4af37"/>
 <text x="484.0" y="334" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">17</text>
 <rect x="380.0" y="319" width="74" height="22" rx="4" fill="#e36209" stroke="#d1d5da"/>
 <text x="417.0" y="335" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">3.3 V</text>
-<text x="370.0" y="335" text-anchor="end" font-size="13" fill="#24292e">DAC, IMU, shifter, VMA409 IN1/IN3</text>
+<text x="370.0" y="335" text-anchor="end" font-size="13" fill="#24292e">Port 3.3 V, VMA409 IN1/IN3</text>
 <circle cx="516.0" cy="330" r="9" fill="#d4af37"/>
 <text x="516.0" y="334" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">18</text>
 <rect x="546.0" y="319" width="74" height="22" rx="4" fill="#b07d00" stroke="#d1d5da"/>
 <text x="583.0" y="335" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO24</text>
-<text x="630.0" y="335" text-anchor="start" font-size="13" fill="#24292e">EXT4 Echo</text>
+<text x="630.0" y="335" text-anchor="start" font-size="13" fill="#24292e">EXT4 Echo / I²C SCL</text>
 <circle cx="484.0" cy="360" r="9" fill="#d4af37"/>
 <text x="484.0" y="364" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">19</text>
 <rect x="380.0" y="349" width="74" height="22" rx="4" fill="#1b7c83" stroke="#d1d5da"/>
@@ -220,8 +220,8 @@
 <text x="826" y="752" font-size="13" fill="#24292e">Reserved</text>
 <rect x="40" y="768" width="18" height="18" rx="3" fill="#ffffff" stroke="#d1d5da"/>
 <text x="66" y="782" font-size="13" fill="#24292e">Spare</text>
-<text x="40" y="828" font-size="12" fill="#586069">External port: EXT1–EXT4 through a 4-channel level shifter (LV 3.3 V, HV 5 V) to one socket with 5 V and GND. The pins never change.</text>
-<text x="40" y="848" font-size="12" fill="#586069">EXT1 pulses (flow), EXT2 one-wire (DHT-22, DS18B20), EXT3/EXT4 Trig/Echo (ultrasonic): the same GPIOs as today, plus GPIO27.</text>
-<text x="40" y="868" font-size="12" fill="#586069">The software would probe the port to find which sensor is plugged in (not written yet). Everything else is as in the current plan.</text>
+<text x="40" y="828" font-size="12" fill="#586069">External port: EXT1–EXT4 to one socket with 3.3 V, 5 V and GND; no level shifter, so EXT2–EXT4 sensors run on 3.3 V.</text>
+<text x="40" y="848" font-size="12" fill="#586069">EXT1 pulses (flow, 5 V, via its divider), EXT2 one-wire (DHT-22, DS18B20), EXT3/EXT4 ultrasonic Trig/Echo or I2C SDA/SCL (software I2C).</text>
+<text x="40" y="868" font-size="12" fill="#586069">Several I2C sensors can share EXT3/EXT4. The software probes the port to find what is plugged in (src/detect.rs, draft).</text>
 <text x="40" y="888" font-size="12" fill="#586069">Drawn from src/pins.rs by src/pinout_svg.rs. Regenerate: UPDATE_PINOUT=1 cargo test --lib svg</text>
 </svg>

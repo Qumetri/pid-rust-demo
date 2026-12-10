@@ -184,9 +184,9 @@ pub fn render(layout: Layout) -> String {
         Layout::Suggested => (
             "Raspberry Pi 4 header: suggested plan with an external sensor port",
             vec![
-                "External port: EXT1–EXT4 through a 4-channel level shifter (LV 3.3 V, HV 5 V) to one socket with 5 V and GND. The pins never change.",
-                "EXT1 pulses (flow), EXT2 one-wire (DHT-22, DS18B20), EXT3/EXT4 Trig/Echo (ultrasonic): the same GPIOs as today, plus GPIO27.",
-                "The software would probe the port to find which sensor is plugged in (not written yet). Everything else is as in the current plan.",
+                "External port: EXT1–EXT4 to one socket with 3.3 V, 5 V and GND; no level shifter, so EXT2–EXT4 sensors run on 3.3 V.",
+                "EXT1 pulses (flow, 5 V, via its divider), EXT2 one-wire (DHT-22, DS18B20), EXT3/EXT4 ultrasonic Trig/Echo or I2C SDA/SCL (software I2C).",
+                "Several I2C sensors can share EXT3/EXT4. The software probes the port to find what is plugged in (src/detect.rs, draft).",
             ],
         ),
     };

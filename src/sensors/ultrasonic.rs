@@ -18,7 +18,27 @@
 //! needs a voltage divider before it reaches the Pi's GPIO.
 
 use super::Driver;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+/// True while the port detector (detect.rs) has borrowed GPIO23/24, to
+/// look for I²C sensors on them or to use them as an I²C bus. The
+/// ultrasonic thread then leaves the lines alone.
+///
+/// An `AtomicBool` is a bool that several threads may read and write
+/// without a lock (like `std::atomic<bool>` in C++). `static` makes it one
+/// value for the whole program.
+static LINES_LENT: AtomicBool = AtomicBool::new(false);
+
+/// Lend GPIO23/24 to the detector (`true`) or give them back (`false`).
+pub fn lend_lines(lent: bool) {
+    LINES_LENT.store(lent, Ordering::SeqCst);
+}
+
+/// Has the detector borrowed GPIO23/24?
+pub fn lines_lent() -> bool {
+    LINES_LENT.load(Ordering::SeqCst)
+}
 
 /// GPIO names as the kernel lists them (`gpioinfo`). Looking pins up by
 /// name avoids depending on which /dev/gpiochipN the kernel numbered.

@@ -1,6 +1,7 @@
 //! The cards on the Sensors page: one per sensor and per output, built
 //! from the live state on the sensor and output boards.
 
+use pid_rust_demo::detect::SharedDetected;
 use crate::DeviceRow;
 use pid_rust_demo::buttons::{self, ButtonStatus};
 use pid_rust_demo::keypad::{self, KeypadStatus};
@@ -134,6 +135,31 @@ pub fn keypad_row(status: &KeypadStatus) -> DeviceRow {
         has_switch: false,
         enabled: state.running,
         pins_device: Device::Keypad.id(),
+        activity: false,
+    }
+}
+
+/// The "Detected sensors" card at the top of the Sensors page: what the
+/// port watcher (pid_rust_demo::detect) found on its last look.
+pub fn detected_row(detected: &SharedDetected) -> DeviceRow {
+    let state = detected.lock().unwrap().clone();
+    let (health, status) = match (state.ready, state.found.len()) {
+        (false, _) => (1, "Looking…".to_string()),
+        (true, 0) => (0, "Nothing connected".to_string()),
+        (true, 1) => (2, "1 sensor connected".to_string()),
+        (true, n) => (2, format!("{n} sensors connected")),
+    };
+    // Found sensors first, one per line, then the hints in the role line.
+    DeviceRow {
+        name: "Detected sensors".into(),
+        wiring: "Checked every 3 s: EXT1 flow, EXT2 one-wire, EXT3/EXT4 ultrasonic or I²C, and the board's I²C bus".into(),
+        role: state.notes.join("\n").into(),
+        reading: state.found.join("\n").into(),
+        status: status.into(),
+        health,
+        has_switch: false,
+        enabled: true,
+        pins_device: Device::External.id(),
         activity: false,
     }
 }

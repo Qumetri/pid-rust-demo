@@ -9,11 +9,18 @@
 //! Wiring: VCC 3.3 V or 5 V (the board has its own regulator, and its I2C
 //! pull-ups go to 3.3 V, so both are safe for the Pi), GND, SDA to GPIO2
 //! (pin 3), SCL to GPIO3 (pin 5). AD0 unconnected gives address 0x68.
+//!
+//! On the suggested external port it sits on EXT3/EXT4 instead, which the
+//! port detector turns into I²C bus 3 (detect.rs). `open` looks on the
+//! board's bus first, then on the port's.
 
 use super::Driver;
 use crate::hw::i2c::{I2cDevice, BUS};
 
 pub const ADDRESS: u16 = 0x68;
+/// Where to look, in order: the board's I²C bus, then the external port's
+/// (only there while the detector has switched EXT3/EXT4 to I²C).
+const BUSES: [u8; 2] = [BUS, crate::detect::PORT_I2C_BUS];
 
 // Register numbers from the MPU6050 register map.
 const PWR_MGMT_1: u8 = 0x6B;
@@ -30,14 +37,22 @@ pub struct Mpu6050 {
 
 impl Mpu6050 {
     pub fn open() -> Result<Self, String> {
-        let mut device = I2cDevice::open(BUS, ADDRESS)?;
-        // The chip starts asleep: clear the sleep bit.
-        device
-            .write(&[PWR_MGMT_1, 0x00])
-            .map_err(|_| format!("no MPU6050 at {ADDRESS:#04x}: check wiring"))?;
-        // Built-in low-pass filter at about 44 Hz, to calm pump vibration.
-        device.write(&[CONFIG, 0x03])?;
-        Ok(Mpu6050 { device })
+        for bus in BUSES {
+            // A bus that does not exist or a chip that does not answer:
+            // try the next bus.
+            let Ok(mut device) = I2cDevice::open(bus, ADDRESS) else {
+                continue;
+            };
+            // The chip starts asleep: clear the sleep bit. This write is
+            // also the test that a chip answers at this address.
+            if device.write(&[PWR_MGMT_1, 0x00]).is_err() {
+                continue;
+            }
+            // Built-in low-pass filter at about 44 Hz, to calm pump vibration.
+            device.write(&[CONFIG, 0x03])?;
+            return Ok(Mpu6050 { device });
+        }
+        Err(format!("no MPU6050 at {ADDRESS:#04x}: check wiring"))
     }
 }
 

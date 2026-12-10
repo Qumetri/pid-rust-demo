@@ -10,6 +10,7 @@
 
 pub mod buttons;
 pub mod cascade;
+pub mod detect;
 pub mod hw;
 pub mod keypad;
 pub mod outputs;

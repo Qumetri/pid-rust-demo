@@ -375,6 +375,8 @@ export component MainWindow inherits Window {
     in property <DeviceRow> keypad-card;
     // Sensors page: the panel buttons' card.
     in property <DeviceRow> buttons-card;
+    // Sensors page, at the top: what the port watcher found (detect.rs).
+    in property <DeviceRow> detected-card;
 
     // --- Written by the UI, read by Rust when `settings-changed` fires.
     // Control page
@@ -874,6 +876,13 @@ export component MainWindow inherits Window {
                     selected => { root.settings-changed(); }
                 }
 
+                // What is plugged in, found by the port watcher. Tap it
+                // to light the external port's pins.
+                DeviceCard {
+                    device: root.detected-card;
+                    show-pins => { sensors-page.show-pins(root.detected-card.pins-device); }
+                }
+
                 HorizontalLayout {
                     padding-top: 6px;
                     Heading { text: "Sensors"; }
@@ -981,9 +990,9 @@ export component MainWindow inherits Window {
                     "Ultrasonic Echo is safe only with the sensor on 3.3 V.",
                     "GPIO14 and 15 carry the serial console; GPIO21 is spare.",
                 ] : [
-                    "Suggested, not wired yet. Four fixed GPIOs (EXT1–EXT4) go through a 4-channel level shifter to one socket with 5 V and GND, so 5 V sensors plug in without dividers.",
-                    "EXT1 pulses (flow), EXT2 one-wire (DHT-22, DS18B20), EXT3 and EXT4 Trig and Echo (ultrasonic): today's flow and ultrasonic pins plus GPIO27, so the current wiring keeps working.",
-                    "The software would probe the port and show which sensor is plugged in (not written yet).",
+                    "Suggested, not wired yet. Four fixed GPIOs (EXT1–EXT4) go to one socket with 3.3 V, 5 V and GND. No level shifter: sensors on EXT2–EXT4 run on 3.3 V.",
+                    "EXT1 pulses (flow sensor on 5 V, through its 10 k / 20 k divider), EXT2 one-wire (DHT-22, DS18B20).",
+                    "EXT3/EXT4: ultrasonic Trig/Echo, or an I2C bus for several I2C sensors soldered onto the same wires (different addresses). The software probes which (src/detect.rs, draft).",
                     "Everything else is the same as in the current plan.",
                 ]: Text {
                     text: note;
