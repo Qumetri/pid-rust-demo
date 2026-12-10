@@ -60,7 +60,7 @@ use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedSta
 use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
 use pid_rust_demo::cascade::InnerTuning;
 use pid_rust_demo::keypad::{self, KeyQueue, KeypadStatus};
-use pid_rust_demo::outputs::{self, Output, OutputBoard};
+use pid_rust_demo::outputs::{self, Output, OutputBoard, OutputId};
 use pid_rust_demo::pid::{Action, Gains, Mode, Options};
 use pid_rust_demo::pins::{self, Layout, Pin};
 use pid_rust_demo::sensors::{self, Input, SensorBoard, SensorId};
@@ -97,8 +97,15 @@ fn main() -> Result<(), slint::PlatformError> {
     let inputs = sensors::inputs();
     let output_choices = outputs::choices();
 
-    // Start with the simulated tank and nothing real switched on.
-    let initial = starting_settings(inputs[0], output_choices[0]);
+    // Start with the simulated cascade (level and flow loops on the model
+    // tank, so it works without any hardware) and nothing real switched
+    // on. `position` finds its place in the drop-down list; if it were
+    // ever missing, fall back to the first entry.
+    let start_input = inputs
+        .iter()
+        .position(|i| *i == STARTING_INPUT)
+        .unwrap_or(0);
+    let initial = starting_settings(inputs[start_input], output_choices[0]);
     let shared: SharedState = Arc::new(Mutex::new(Shared {
         settings: initial,
         history: VecDeque::with_capacity(HISTORY_LEN),
@@ -127,6 +134,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     show_starting_values(&window, &initial, &inputs, &output_choices);
     connect_pin_map(&window);
+    connect_real_switch(&window, inputs.clone(), output_choices.clone());
     connect_settings(&window, &shared, inputs, output_choices);
     connect_sensor_switches(&window, &board);
     let editor = entry::SharedEditor::default();
@@ -168,6 +176,9 @@ fn install_panic_handler() {
         std::process::abort();
     }));
 }
+
+/// The input selected when the program starts.
+const STARTING_INPUT: Input = Input::Cascade { simulated: true };
 
 /// The values the controller starts with. Change the starting gains or
 /// setpoint here.
@@ -215,6 +226,15 @@ fn show_starting_values(
     // takes.
     let names: Vec<SharedString> = inputs.iter().map(|i| i.label().into()).collect();
     window.set_input_names(ModelRc::new(VecModel::from(names)));
+    // Select the starting input in the drop-down (it defaults to entry 0).
+    let input_index = inputs.iter().position(|i| *i == initial.input).unwrap_or(0);
+    window.set_input_index(input_index as i32);
+    // What normally follows a change of input (connect_settings): the
+    // setpoint's unit and range, and the cascade section on Tuning.
+    window.set_pv_unit(initial.input.unit().into());
+    window.set_pv_max(initial.input.max() as f32);
+    window.set_cascade(matches!(initial.input, Input::Cascade { .. }));
+    window.set_input_simulated(initial.input.is_simulated());
     let names: Vec<SharedString> = output_choices.iter().map(|o| o.label().into()).collect();
     window.set_output_names(ModelRc::new(VecModel::from(names)));
 }
@@ -302,6 +322,46 @@ fn pin_rows(layout: Layout, selected: i32) -> Vec<PinRow> {
 ///
 /// `inputs` and `output_choices` are taken by value (not borrowed),
 /// because the closure keeps them for as long as the window lives.
+/// The button that replaces the Input and Output pickers in Auto: it
+/// flips between the simulation and the real rig with one tap.
+///
+/// Going real picks the real version of the same control (Input
+/// `counterpart` in sensors/mod.rs) and sends the output to Pump A, unless
+/// a real output is already chosen. Going back to the simulation also
+/// sets the output to "simulation only", so nothing real moves.
+fn connect_real_switch(window: &MainWindow, inputs: Vec<Input>, output_choices: Vec<Output>) {
+    let window_weak = window.as_weak();
+    window.on_switch_real_sim(move || {
+        let window = window_weak.unwrap();
+        let current = inputs
+            .get(window.get_input_index() as usize)
+            .copied()
+            .unwrap_or(Input::SimulatedTank);
+        let next = current.counterpart();
+
+        let current_output = output_choices
+            .get(window.get_output_index() as usize)
+            .copied()
+            .unwrap_or(Output::SimulationOnly);
+        let next_output = match (next.is_simulated(), current_output) {
+            (true, _) => Output::SimulationOnly,
+            // Already a real output (the DAC, say): keep it.
+            (false, Output::Device(_)) => current_output,
+            (false, Output::SimulationOnly) => Output::Device(OutputId::PumpA),
+        };
+
+        // Select both in the drop-downs, then apply them the same way a
+        // change in a drop-down does.
+        if let Some(index) = inputs.iter().position(|i| *i == next) {
+            window.set_input_index(index as i32);
+        }
+        if let Some(index) = output_choices.iter().position(|o| *o == next_output) {
+            window.set_output_index(index as i32);
+        }
+        window.invoke_settings_changed();
+    });
+}
+
 fn connect_settings(
     window: &MainWindow,
     shared: &SharedState,
@@ -330,6 +390,9 @@ fn connect_settings(
             .get(window.get_output_index() as usize)
             .copied()
             .unwrap_or(Output::SimulationOnly);
+
+        // Labels the Auto button: "Switch to real rig" or "to simulation".
+        window.set_input_simulated(input.is_simulated());
 
         // A different input can have another unit and range: rescale the
         // setpoint slider and keep the setpoint inside it.

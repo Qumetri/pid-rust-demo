@@ -9,6 +9,10 @@ for the controller. It complements [`PROJECT-NOTES.md`](PROJECT-NOTES.md). Check
 
 ![Raspberry Pi 4 header with this project's pin plan](images/pinout.svg)
 
+The pump driver board, and what each of its terminals connects to (details in [VMA409 motor driver](#vma409-motor-driver)):
+
+![VMA409 terminals and what each connects to](images/vma409.svg)
+
 Both pin pictures, this one and the suggested plan in section 7, are drawn from the pin tables in `src/pins.rs` by
 `src/pinout_svg.rs`. `cargo test` fails while a picture is out of date. After any GPIO change, run
 `UPDATE_PINOUT=1 cargo test --lib svg` and commit the SVGs with the change (this also redraws the VMA409 picture below). The app's Sensors page shows the same two

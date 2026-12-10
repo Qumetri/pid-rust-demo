@@ -455,6 +455,32 @@ impl Input {
             Input::Sensor { sensor, signal } => SENSORS[*sensor as usize].signals[*signal].max,
         }
     }
+
+    /// True for the inputs that need no hardware.
+    pub fn is_simulated(&self) -> bool {
+        matches!(
+            self,
+            Input::SimulatedTank | Input::Cascade { simulated: true }
+        )
+    }
+
+    /// The same kind of control on the other side of the real/simulated
+    /// line, for the "switch to real rig / simulation" button in Auto:
+    ///   simulated tank        <->  ultrasonic level
+    ///   cascade, simulated    <->  cascade: level + flow
+    ///   flow rate (real only)  ->  simulated tank
+    pub fn counterpart(&self) -> Input {
+        match self {
+            Input::SimulatedTank => Input::Sensor {
+                sensor: SensorId::Ultrasonic,
+                signal: ULTRASONIC_LEVEL,
+            },
+            Input::Cascade { simulated } => Input::Cascade {
+                simulated: !simulated,
+            },
+            Input::Sensor { .. } => Input::SimulatedTank,
+        }
+    }
 }
 
 /// Every possible controller input: the simulator first, then each
@@ -533,6 +559,20 @@ mod tests {
             status.health(Duration::from_secs(1)),
             Health::Failing("no recent reading".to_string())
         );
+    }
+
+    #[test]
+    fn counterpart_switches_between_real_and_simulated() {
+        for input in inputs() {
+            let other = input.counterpart();
+            assert_ne!(input.is_simulated(), other.is_simulated(), "{input:?}");
+            // Every counterpart is a choice in the drop-down.
+            assert!(inputs().contains(&other), "{other:?}");
+        }
+        // Simulated -> real -> simulated comes back to the start.
+        let sim = Input::Cascade { simulated: true };
+        assert_eq!(sim.counterpart().counterpart(), sim);
+        assert_eq!(Input::SimulatedTank.counterpart().counterpart(), Input::SimulatedTank);
     }
 
     #[test]
