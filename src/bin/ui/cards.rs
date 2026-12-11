@@ -4,6 +4,7 @@
 use pid_rust_demo::detect::SharedDetected;
 use crate::DeviceRow;
 use pid_rust_demo::buttons::{self, ButtonStatus};
+use pid_rust_demo::estop::{self, Contact, EStop};
 use pid_rust_demo::keypad::{self, KeypadStatus};
 use pid_rust_demo::outputs::{OutputBoard, OUTPUTS};
 use pid_rust_demo::pins::{Device, HEADER};
@@ -208,6 +209,47 @@ pub fn buttons_row(status: &ButtonStatus) -> DeviceRow {
 }
 
 /// "GPIO7, 19, 20 (pins 26, 35, 38)": GPIO names and their header pins.
+/// The e-stop sense line's card: ready, pressed, not wired, or why it
+/// cannot be read.
+pub fn estop_row(estop: &EStop) -> DeviceRow {
+    let state = estop.status.lock().unwrap().clone();
+    let pressed = estop.is_stopped();
+    let (health, text) = match (&state.error, state.armed, pressed) {
+        (_, _, true) => (3, "Pressed".to_string()),
+        (Some(error), _, false) => (3, error.clone()),
+        (None, true, false) => (2, "Ready".to_string()),
+        (None, false, false) => (1, "Not wired".to_string()),
+    };
+    let mut lines = Vec::new();
+    if state.error.is_none() && !state.armed && !pressed {
+        lines.push("GPIO22 has never read closed: wire the NC contact".to_string());
+    }
+    if let Some(at) = state.last_press {
+        lines.push(format!("Last pressed {:.0} s ago", at.elapsed().as_secs_f64()));
+    }
+    let contact = match estop::CONTACT {
+        Contact::NormallyClosed => "NC",
+        Contact::NormallyOpen => "NO",
+    };
+    DeviceRow {
+        name: "E-stop".into(),
+        wiring: format!(
+            "{} contact {}; other leg to GND",
+            contact,
+            line_list(&[estop::LINE])
+        )
+        .into(),
+        role: "Pressed: real outputs off, switch to the simulation, warning on screen".into(),
+        reading: lines.join("\n").into(),
+        status: text.into(),
+        health,
+        has_switch: false,
+        enabled: state.error.is_none(),
+        pins_device: Device::EStop.id(),
+        activity: false,
+    }
+}
+
 fn line_list(lines: &[&str]) -> String {
     let numbers: Vec<String> = lines
         .iter()

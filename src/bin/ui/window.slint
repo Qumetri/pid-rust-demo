@@ -32,6 +32,7 @@ import "fonts/Barlow-Bold.ttf";
 import { Theme } from "theme.slint";
 import { TuneSlider, Segmented, Toggle, ToggleRow, Picker, Chip, Tab, SchemeButton, Entry } from "widgets.slint";
 import { PinMap, PinRow, PinInfo } from "pins.slint";
+import { EStopOverlay } from "estop.slint";
 
 export { Theme, PinRow, PinInfo, Entry }
 
@@ -379,6 +380,15 @@ export component MainWindow inherits Window {
     in property <DeviceRow> buttons-card;
     // Sensors page, at the top: what the port watcher found (detect.rs).
     in property <DeviceRow> detected-card;
+    // Sensors page: the e-stop sense line's card.
+    in property <DeviceRow> estop-card;
+    // The e-stop warning (estop.slint). Rust shows it when the button is
+    // pressed and keeps `estop-pressed` up to date; "Continue" hides it
+    // once the button is released.
+    in property <bool> estop-pressed;
+    in-out property <bool> estop-shown;
+    // F12 on a computer: press or release a stand-in e-stop.
+    callback estop-test();
 
     // --- Written by the UI, read by Rust when `settings-changed` fires.
     // Control page
@@ -454,6 +464,7 @@ export component MainWindow inherits Window {
             if (event.text == Key.F3) { root.panel-button(2); return accept; }
             if (event.text == Key.F4) { root.panel-button(3); return accept; }
             if (event.text == Key.F5) { root.panel-button(4); return accept; }
+            if (event.text == Key.F12) { root.estop-test(); return accept; }
             if (Entry.key(event.text)) { return accept; }
             return reject;
         }
@@ -938,6 +949,10 @@ export component MainWindow inherits Window {
                     device: root.buttons-card;
                     show-pins => { sensors-page.show-pins(root.buttons-card.pins-device); }
                 }
+                DeviceCard {
+                    device: root.estop-card;
+                    show-pins => { sensors-page.show-pins(root.estop-card.pins-device); }
+                }
 
                 Heading { text: "Outputs"; }
                 for device in root.outputs: DeviceCard {
@@ -1015,7 +1030,7 @@ export component MainWindow inherits Window {
                 }
                 for note in root.pin-layout == 0 ? [
                     "Pin 1 is the square pad.",
-                    "Ringed pins are planned: the e-stop sense and a sixth button have no code yet.",
+                    "Ringed pins are planned: a sixth button has no code yet.",
                     "Flow pulses need a 10 k / 20 k divider: the sensor swings to 5 V.",
                     "Ultrasonic Echo is safe only with the sensor on 3.3 V.",
                     "GPIO14 and 15 carry the serial console; GPIO21 is spare.",
@@ -1168,5 +1183,16 @@ export component MainWindow inherits Window {
         TouchArea {
             clicked => { root.vma-zoom = false; }
         }
+    }
+
+    // The e-stop warning, declared last so it covers everything,
+    // including the VMA409 picture.
+    if root.estop-shown: EStopOverlay {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pressed: root.estop-pressed;
+        dismiss => { root.estop-shown = false; }
     }
 }

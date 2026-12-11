@@ -27,6 +27,8 @@
 //!                  Reset)
 //!   stats_page.rs  the Stats page and its thread
 //!   pump_b.rs      the Random button for pump B
+//!   estop.rs       the e-stop: warning on screen, switch to simulation
+//!                  (estop.slint draws the warning)
 //!
 //! Two colour schemes, switched with the round button next to the tabs:
 //! Raspberry (white and raspberry) and Ember (black and orange).
@@ -44,6 +46,8 @@
 //!   stats thread (asleep unless the Stats page is open) --> LatestStats
 //!   keypad thread --- key presses ---> KeyQueue (emptied by the timer)
 //!   buttons thread -- button presses -> ButtonQueue (emptied by the timer)
+//!   e-stop thread ---- pressed or not --> EStop (read by the control
+//!                      thread, which cuts the real outputs, and the timer)
 //!
 //! Every arrow goes through a shared, lock-protected value.
 
@@ -51,13 +55,16 @@
 mod cards;
 mod control;
 mod entry;
+mod estop;
 mod panel;
 mod plot;
 mod pump_b;
 mod source;
 mod stats_page;
 
-use cards::{buttons_row, detected_row, keypad_row, output_rows, sensor_rows, update_rows};
+use cards::{
+    buttons_row, detected_row, estop_row, keypad_row, output_rows, sensor_rows, update_rows,
+};
 use control::{
     carry_setpoint, run_control_loop, status_text, Sample, Settings, Shared, SharedState,
     HISTORY_LEN, OUTPUT_MIN, PUMP_B_MIN,
@@ -130,6 +137,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let button_queue = buttons::new_queue();
     let button_status = buttons::new_status();
     buttons::start(&button_queue, &button_status);
+    // The e-stop's sense contact (src/estop.rs).
+    let estop_state = pid_rust_demo::estop::new_state();
+    pid_rust_demo::estop::start(&estop_state);
 
     let window = MainWindow::new()?;
     // `is_ok_and` is true only when the variable exists and the test
@@ -140,6 +150,13 @@ fn main() -> Result<(), slint::PlatformError> {
     show_starting_values(&window, &initial, &inputs, &output_choices);
     connect_pin_map(&window);
     connect_real_switch(&window, inputs.clone(), output_choices.clone());
+    let estop_watch = estop::Watch::new(
+        Arc::clone(&estop_state),
+        inputs.clone(),
+        output_choices.clone(),
+    );
+    let estop_test = Arc::clone(&estop_state);
+    window.on_estop_test(move || estop_test.toggle_test());
     connect_settings(&window, &shared, inputs, output_choices);
     // Kept until the end of `main`, like the screen timer below.
     let _pump_b_timer = pump_b::connect(&window);
@@ -153,7 +170,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     connect_panel_keys(&window, &panel);
     let latest_stats = start_stats(&window);
-    start_control_thread(&shared, &board, &output_board, initial);
+    start_control_thread(&shared, &board, &output_board, &estop_state, initial);
 
     // The timer must live as long as the window: dropping it stops it.
     // `let _timer = ...` keeps it until the end of `main`. (A bare
@@ -167,6 +184,7 @@ fn main() -> Result<(), slint::PlatformError> {
         panel,
         // Watches the external port and lists what is connected (detect.rs).
         detected: pid_rust_demo::detect::start_watch(&board),
+        estop: estop_watch,
     };
     let _timer = start_screen_updates(&window, &shared, &board, &output_board, &latest_stats, keys);
 
@@ -520,14 +538,16 @@ fn start_control_thread(
     shared: &SharedState,
     board: &SensorBoard,
     output_board: &OutputBoard,
+    estop: &pid_rust_demo::estop::EStop,
     initial: Settings,
 ) {
     let shared = Arc::clone(shared);
     let board = Arc::clone(board);
     let output_board = Arc::clone(output_board);
+    let estop = Arc::clone(estop);
     thread::Builder::new()
         .name("control".into())
-        .spawn(move || run_control_loop(shared, board, output_board, initial))
+        .spawn(move || run_control_loop(shared, board, output_board, estop, initial))
         .expect("could not start control thread");
 }
 
@@ -543,6 +563,8 @@ struct Keys {
     panel: Rc<panel::Panel>,
     /// The port watcher's latest result, for the Detected sensors card.
     detected: pid_rust_demo::detect::SharedDetected,
+    /// The e-stop: its warning and the switch to the simulation.
+    estop: estop::Watch,
 }
 
 /// On a computer, F1–F5 stand for the five panel buttons (window.slint).
@@ -592,6 +614,8 @@ fn start_screen_updates(
     let mut cpu_history: VecDeque<f64> = VecDeque::with_capacity(CPU_HISTORY_LEN);
     // Notices new flow pulses, for the blinking dot (source.rs).
     let mut flow_activity = source::FlowActivity::default();
+    // Changed by the timer (the e-stop watch remembers the last state).
+    let mut keys = keys;
 
     let timer = slint::Timer::default();
     timer.start(
@@ -609,6 +633,8 @@ fn start_screen_updates(
             for button in pressed {
                 panel::press(&window, &keys.panel, button);
             }
+            // The e-stop first, before anything reads the settings.
+            keys.estop.update(&window);
             update_control_page(&window, &shared, &output_board);
             // Update only the cards that changed. Replacing the whole list
             // would rebuild every card, and a finger on a switch would
@@ -642,6 +668,10 @@ fn start_screen_updates(
             let buttons_card = buttons_row(&keys.button_status);
             if window.get_buttons_card() != buttons_card {
                 window.set_buttons_card(buttons_card);
+            }
+            let estop_card = estop_row(&keys.estop.estop);
+            if window.get_estop_card() != estop_card {
+                window.set_estop_card(estop_card);
             }
             let detected_card = detected_row(&keys.detected);
             if window.get_detected_card() != detected_card {

@@ -46,7 +46,7 @@ sensor port plan and the checklist for the next session on the Pi are in
 | VMA409 motor driver (5–35 V) | Drives the demo pumps with PWM (two channels) |
 | MCP4725 DAC | Analogue output, planned as the external controller output |
 | Keypad (3×4) | Number entry for values, alongside the sliders; wired straight to 7 GPIOs |
-| E-stop, on/off switch, 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | Safety and panel controls (status LEDs dropped 1 Dec 2026); buttons have a driver since 8 Dec 2026 |
+| E-stop, on/off switch, 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | Safety and panel controls (status LEDs dropped 1 Dec 2026); buttons have a driver since 8 Dec 2026, the e-stop sense since 11 Dec 2026 |
 | HDR-15-5 and HDR-60-5 (5 V DIN-rail supplies), fuses, AC connector and cable, DC-to-USB | Power |
 | 30 mm 5 V fan | Enclosure cooling |
 | WAGO connectors, pin headers, jumper wires, SD card | Wiring and storage |
@@ -362,7 +362,7 @@ flowchart TB
 
 - Kernel lines in `config.txt` for I2C, the DHT driver and PWM (waiting for approval).
 - Testing every driver on the real parts.
-- Cascade and feedforward modes; e-stop sense; buttons on the real panel; external sensor port (IO-MAP section 7); on-screen calibration; saved profiles; watchdog.
+- Cascade and feedforward modes; e-stop sense on the real part (code done 11 Dec 2026); buttons on the real panel; external sensor port (IO-MAP section 7); on-screen calibration; saved profiles; watchdog.
 - The keypad on the real part (code done: check the pin order, then each key on the Sensors page card).
 
 ## 12. Handoff, 8 December 2026: pumps, buttons, external port

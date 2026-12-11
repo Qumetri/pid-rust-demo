@@ -77,7 +77,9 @@ from `src/pins.rs`, the same plan as `docs/IO-MAP.md`; its tests check that no G
 hardware PWM pins and that the drivers use the pins in the table.
 
 Safety: in auto, losing the input sets the output to 0 % and the plot shows a gap. Real outputs start and end at 0 %.
-The e-stop must still cut pump power in hardware.
+The e-stop must still cut pump power in hardware. Its second contact (GPIO22) lets the program see it: pressing it
+switches every real output off at once, moves the controller to the simulation and covers the screen with a hazard-tape
+warning until the button is released and **Continue in simulation** is tapped (F12 on a computer; `src/estop.rs`).
 
 ## Running on a PC (Mac, Windows, Linux)
 
@@ -188,5 +190,5 @@ does not build.
 5. Add a "Reset gains" button to the Tuning page that restores the starting gains. This touches `window.slint` (a
    button and a callback) and `src/bin/ui/main.rs` (connecting the callback).
 6. Show the DHT-22 temperature in the status line on the Control page. The value is already on the `SensorBoard`.
-7. Add the e-stop sense input (GPIO22, see `docs/IO-MAP.md`) as a new sensor in `src/sensors/`. The Sensors page and
-   the control loop pick it up from the `SENSORS` list.
+7. Show how long ago the e-stop was last pressed in the warning itself (`src/estop.rs` already records it for the
+   Sensors page card).

@@ -1,0 +1,142 @@
+// The e-stop warning: covers the whole screen while the red e-stop button
+// is pressed (src/estop.rs), and stays until it is released and the
+// warning is dismissed.
+//
+// The look: yellow and black hazard tape running along the top and the
+// bottom edge (in opposite directions), and a pulsing warning triangle.
+//
+// It moves with `animation-tick()`, the time since the program started.
+// While the button is still pressed the time runs; once it is released
+// `t` stays 0, so the picture stands still (and nothing is redrawn) while
+// the warning waits to be dismissed. Motion is positions and transforms
+// only: cheap for femtovg on the Pi's GPU.
+
+import { Theme } from "theme.slint";
+
+// The yellow warning triangle with "!".
+component WarningTriangle inherits Rectangle {
+    width: 136px;
+    height: 120px;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 113;
+        viewbox-height: 100;
+        commands: "M 56.5 4 L 109 96 L 4 96 Z";
+        fill: #ffcc00;
+        stroke: #141414;
+        stroke-width: 6px;
+    }
+    Text {
+        y: 30px;
+        text: "!";
+        font-size: 64px;
+        font-weight: 700;
+        color: #141414;
+        horizontal-alignment: center;
+        width: parent.width;
+    }
+}
+
+// A band of hazard tape whose stripes run sideways.
+component Tape inherits Rectangle {
+    in property <float> t;
+    // The bottom band runs the other way.
+    in property <bool> reverse;
+    // Stripe spacing; the stripes move one spacing per half second.
+    property <length> period: 40px;
+    property <float> phase: Math.mod(root.t * 2, 1);
+    property <length> shift: (root.reverse ? 1 - self.phase : self.phase) * root.period;
+    clip: true;
+    background: #ffcc00;
+    for i in 14: Path {
+        x: (i - 1) * root.period + root.shift;
+        y: 0;
+        width: root.period;
+        height: root.height;
+        viewbox-width: 40;
+        viewbox-height: 40;
+        commands: "M 0 40 L 20 0 L 40 0 L 20 40 Z";
+        fill: #141414;
+    }
+}
+
+export component EStopOverlay inherits Rectangle {
+    // True while the button is held; false once released.
+    in property <bool> pressed: true;
+    // "Continue in simulation" was tapped.
+    callback dismiss();
+
+    property <float> t: root.pressed ? animation-tick() / 1s : 0;
+    property <length> tape: 44px;
+    // The screen is 360 x 640: the sign sits a little above the middle.
+    property <length> sign-y: 150px;
+
+    background: #141414;
+
+    // Swallow every tap, so nothing under the warning can be changed.
+    TouchArea { }
+
+    Tape {
+        y: 0;
+        height: root.tape;
+        t: root.t;
+    }
+    Tape {
+        y: root.height - root.tape;
+        height: root.tape;
+        t: root.t;
+        reverse: true;
+    }
+
+    WarningTriangle {
+        x: (root.width - self.width) / 2;
+        y: root.sign-y;
+        transform-scale: 1 + 0.06 * sin(root.t * 360deg);
+    }
+
+    VerticalLayout {
+        x: 24px;
+        y: root.sign-y + 140px;
+        width: root.width - 48px;
+        height: self.preferred-height;
+        spacing: 10px;
+        Text {
+            text: root.pressed ? "Emergency stop" : "E-stop released";
+            font-size: 34px;
+            font-weight: 700;
+            color: #ffffff;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "All outputs are off. The controller switched to the simulation.";
+            font-size: Theme.t-head;
+            color: #ffffff;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: 8px; }
+        if root.pressed: Text {
+            text: "Release the e-stop button to go on.";
+            font-size: Theme.t-body;
+            font-weight: 600;
+            color: #ffcc00;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        if !root.pressed: Rectangle {
+            height: 52px;
+            border-radius: 26px;
+            background: continue-touch.pressed ? #ffe066 : #ffcc00;
+            Text {
+                text: "Continue in simulation";
+                font-size: Theme.t-head;
+                font-weight: 700;
+                color: #141414;
+            }
+            continue-touch := TouchArea {
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}

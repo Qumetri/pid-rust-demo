@@ -73,7 +73,7 @@
 <text x="583.0" y="275" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GND</text>
 <circle cx="484.0" cy="300" r="9" fill="#d4af37"/>
 <text x="484.0" y="304" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">15</text>
-<rect x="380.0" y="289" width="74" height="22" rx="4" fill="#959da5" stroke="#d1d5da"/>
+<rect x="380.0" y="289" width="74" height="22" rx="4" fill="#22863a" stroke="#d1d5da"/>
 <text x="417.0" y="305" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">GPIO22</text>
 <text x="370.0" y="305" text-anchor="end" font-size="13" fill="#24292e">E-stop sense</text>
 <circle cx="516.0" cy="300" r="9" fill="#d4af37"/>

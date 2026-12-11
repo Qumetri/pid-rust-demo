@@ -56,7 +56,7 @@ it must correct.
 | GY-521 (MPU6050) | input | Monitoring only until its role is decided: pump vibration, rig tilt | driver (I2C on) |
 | Pump A on VMA409 channel A | output | **Controller output**: fills the tank | driver (PWM on) |
 | Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, 50–100 % by hand or random every 10 s, to show load rejection | driver (PWM on) |
-| E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it and show it | planned |
+| E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it: real outputs off, switch to the simulation, warning on screen | yes |
 | 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | input | Settings changes page; Kp/Ki/Kd open that gain for the keypad; Reset cancels typing or restores the starting tuning | driver (`src/buttons.rs`, `src/bin/ui/panel.rs`), untested on the real buttons |
 | 3×4 keypad (0–9, `*`, `#`) | input | Number entry for setpoint, gains and limits, alongside the sliders | driver (`src/keypad.rs`), untested on the real keypad |
 | Fan 5 V | output | Enclosure cooling: always on from 5 V, or switched by a transistor from the DHT-22 temperature | planned |
@@ -100,7 +100,7 @@ GPIO14/15 are left free because `cmdline.txt` runs the serial console on them (`
 | 24 | 18 | Ultrasonic Echo | Safe only with the sensor on **3.3 V** |
 | 12 | 32 | PWM0 → VMA409 ENA (pump A) | Hardware PWM, 1 kHz |
 | 13 | 33 | PWM1 → VMA409 ENB (pump B) | Hardware PWM, 1 kHz |
-| 22 | 15 | E-stop sense (planned) | Second contact on the e-stop, pull-up |
+| 22 | 15 | E-stop sense | Second contact on the e-stop (NC), pull-up |
 | 5, 6, 16, 26, 25 | 29, 31, 36, 37, 22 | Buttons Reset, Settings, Kp, Ki, Kd | One leg to the GPIO, the other to GND; internal pull-up. NO or NC both work (see below) |
 | 27 | 13 | Spare button (planned) | Becomes EXT2 in the suggested plan |
 | 10, 9, 11, 8 | 19, 21, 23, 24 | Keypad rows 1–4 | Inputs with internal pull-up. SPI is off, so 7–11 are free |
@@ -136,6 +136,16 @@ not connected reads like a resting NO button: the Sensors page's **Panel buttons
 high at rest ("open at rest") and shows the last button pressed, so each one can be checked by pressing it. If the
 buttons have a built-in LED, its two terminals go to a supply that matches the LED's rating, never to a GPIO. On a
 computer, F1–F5 stand for the five buttons, left to right.
+
+**E-stop sense (GPIO22, pin 15):** a **normally closed** contact on the e-stop, from GPIO22 to GND (pin 14 is next to
+it). Released, the contact is closed and the line reads low; pressed, it opens and the pull-up takes it high. A broken
+wire therefore also reads as pressed. The main contact still cuts VMS in hardware; this one only tells the program,
+which then switches every real output off within one control step (50 ms), selects the simulation and the "Simulation
+only" output, and shows the warning until the button is released and the warning dismissed. The program arms the
+sense only after the line has read closed once, so a rig without this contact shows no false alarm: the Sensors page's
+**E-stop** card then says "Not wired". Press is accepted after 20 ms, release after 300 ms. On a computer, F12 stands
+in for the button. (`src/estop.rs`; for an NO contact, change `CONTACT` there, at the cost of a broken wire going
+unnoticed.)
 
 ### VMA409 motor driver
 
@@ -376,7 +386,6 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Cascade on the rig:** written and tested against the simulator (section 5); trying it needs both sensors and
   pump A working first, and the flow sensor calibrated.
 - **Feedforward:** level PID plus a correction from the measured flow of pump B.
-- **E-stop sense:** a driver for the planned pin above.
 - **Calibration settings** on screen, saved as profiles in TOML:
   - ultrasonic mounting height (now fixed at 40 cm);
   - flow pulses per litre (now 300 from the sellers' 3.33 ml per pulse, not yet checked with a jug);

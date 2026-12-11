@@ -2,6 +2,7 @@
 //! plot shows, and the control loop that runs in its own thread.
 
 use pid_rust_demo::cascade::{Cascade, InnerTuning};
+use pid_rust_demo::estop::EStop;
 use pid_rust_demo::outputs::{Output, OutputBoard, OutputId, Slot, OUTPUTS};
 use pid_rust_demo::pid::{Gains, Mode, Options, Pid};
 use pid_rust_demo::plant::{Plant, WaterTank};
@@ -122,6 +123,7 @@ pub fn run_control_loop(
     shared: SharedState,
     board: SensorBoard,
     output_board: OutputBoard,
+    estop: EStop,
     initial: Settings,
 ) {
     let mut controller = Pid::new(initial.mode, initial.gains, 0.0, 1.0);
@@ -215,12 +217,18 @@ pub fn run_control_loop(
         plant.step(output, DT);
 
         // Real outputs. Pump B (the disturbance) only runs together with
-        // pump A, i.e. when the real pump rig is being controlled.
+        // pump A, i.e. when the real pump rig is being controlled. While
+        // the e-stop is pressed every real output is off, whatever the
+        // settings say (the screen also switches to the simulation, but
+        // this check does not wait for it).
         let pump_rig = settings.output == Output::Device(OutputId::PumpA);
+        let stopped = estop.is_stopped();
         {
             let mut states = output_board.lock().unwrap();
             for slot in &mut slots {
-                let wanted = if settings.output == Output::Device(slot.id) {
+                let wanted = if stopped {
+                    None
+                } else if settings.output == Output::Device(slot.id) {
                     Some(output)
                 } else if slot.id == OutputId::PumpB && pump_rig {
                     Some(pump_b)
