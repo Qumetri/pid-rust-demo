@@ -12,6 +12,13 @@
 //! even ones dropped because our buffer was full. So the difference between
 //! two sequence numbers is the exact pulse count, at any flow rate.
 //!
+//! Timing (since 11 December 2026): each event also carries the moment of
+//! the edge, to the microsecond. The flow is worked out from the time the
+//! newest pulses took (`PulseRate`): 6 pulses in 0.12 s is 50 pulses per
+//! second, whenever we happen to look. Counting pulses per second instead
+//! gave a reading in steps of one pulse (7 ml/min) that was up to a second
+//! old; timing gives about ±2 ml/min, ten times a second, about 0.3 s old.
+//!
 //! Wiring caution: the sensor needs 4.7–15 V, and its signal wire usually
 //! swings up to its supply voltage. Powered from 5 V, the signal must go
 //! through a divider (for example 10 kΩ in series, 20 kΩ to GND) before it
@@ -44,6 +51,72 @@ pub const PULSES_PER_LITRE: f64 = 8300.0;
 /// Millilitres in a litre: the flow signal is in ml/min.
 pub const ML_PER_LITRE: f64 = 1000.0;
 
+/// The flow is timed over the pulses of the last this-many nanoseconds
+/// (0.3 s: at least 6 pulses at the pump's lowest flow, ~150 ml/min).
+const WINDOW_NS: u64 = 300_000_000;
+/// No pulse for this long means the turbine has stopped: flow 0. Below
+/// 2 pulses a second (about 14 ml/min) the turbine does not turn anyway.
+const STOPPED_NS: u64 = 500_000_000;
+
+/// The pulse rate from the times of the newest pulses.
+///
+/// `rate` takes the pulses of the last `WINDOW_NS` before the newest one:
+/// n pulses span n − 1 gaps, so the rate is (n − 1) / (newest − oldest).
+/// When the pulses slow down or stop, the newest gap is still open and
+/// growing; the rate is then never more than 1 / (time since the newest
+/// pulse), so the reading falls at once instead of keeping its last value.
+#[derive(Debug, Default)]
+pub struct PulseRate {
+    /// Pulse times, nanoseconds on the monotonic clock, oldest first.
+    times: std::collections::VecDeque<u64>,
+}
+
+impl PulseRate {
+    pub fn push(&mut self, time_ns: u64) {
+        self.times.push_back(time_ns);
+    }
+
+    /// Pulses per second at `now_ns` (the same clock as the pulses).
+    pub fn rate(&mut self, now_ns: u64) -> f64 {
+        // Keep the newest pulse and those within a window of it, plus one
+        // older pulse for a slow turbine with few pulses in the window.
+        while self.times.len() > 2 {
+            let newest = *self.times.back().unwrap();
+            if newest - self.times[1] > WINDOW_NS {
+                self.times.pop_front();
+            } else {
+                break;
+            }
+        }
+        let Some(&newest) = self.times.back() else {
+            return 0.0;
+        };
+        let since_newest = now_ns.saturating_sub(newest);
+        if since_newest > STOPPED_NS || self.times.len() < 2 {
+            return 0.0;
+        }
+        let oldest = self.times[0];
+        let gaps = (self.times.len() - 1) as f64;
+        let rate = gaps / ((newest - oldest) as f64 * 1e-9);
+        // The open gap since the newest pulse caps the rate.
+        rate.min(1.0 / (since_newest as f64 * 1e-9).max(1e-9))
+    }
+}
+
+/// The monotonic clock in nanoseconds: the kernel stamps the pulses with
+/// it (gpiocdev's default event clock), so "now" must come from it too.
+#[cfg(target_os = "linux")]
+fn monotonic_ns() -> u64 {
+    // A C struct filled in by the C library; `unsafe` because Rust cannot
+    // check what C does with the pointer.
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
+}
+
 /// Pulse count and elapsed time to flow in l/min.
 pub fn pulses_to_flow_lpm(pulses: u32, seconds: f64) -> f64 {
     if seconds <= 0.0 {
@@ -59,6 +132,8 @@ pub struct Flow {
     last_seqno: u32,
     last_read: std::time::Instant,
     total_pulses: u64,
+    /// The newest pulses' times, for the flow.
+    timing: PulseRate,
     /// When the newest pulse arrived; `None` until the first one.
     last_pulse: Option<std::time::Instant>,
 }
@@ -88,6 +163,7 @@ impl Flow {
             last_seqno: 0,
             last_read: std::time::Instant::now(),
             total_pulses: 0,
+            timing: PulseRate::default(),
             last_pulse: None,
         })
     }
@@ -96,19 +172,27 @@ impl Flow {
 #[cfg(target_os = "linux")]
 impl Driver for Flow {
     fn read(&mut self) -> Result<Vec<f64>, String> {
-        // Take every queued edge; only the newest sequence number matters.
+        // Take every queued edge: its time goes to the flow timing, and
+        // the newest sequence number gives the exact count.
+        // Read through gpiocdev's event buffer, which takes many events
+        // from the kernel at once. Reading them one at a time with
+        // `read_edge_event` returned only one per read on the Pi (seen on
+        // 11 December 2026): the count stayed right thanks to the sequence
+        // numbers, but the pulse times went missing.
         let mut newest = self.last_seqno;
-        while self.request.has_edge_event().map_err(|e| e.to_string())? {
-            let event = self.request.read_edge_event().map_err(|e| e.to_string())?;
+        let mut events = self.request.new_edge_event_buffer(64);
+        while events.has_event().map_err(|e| e.to_string())? {
+            let event = events.read_event().map_err(|e| e.to_string())?;
             newest = event.line_seqno;
+            self.timing.push(event.timestamp_ns);
         }
         // `wrapping_sub` handles the counter rolling over after 4 billion.
         let pulses = newest.wrapping_sub(self.last_seqno);
         self.last_seqno = newest;
 
         let now = std::time::Instant::now();
-        let seconds = (now - self.last_read).as_secs_f64();
         self.last_read = now;
+        let rate = self.timing.rate(monotonic_ns());
         self.total_pulses += pulses as u64;
         if pulses > 0 {
             self.last_pulse = Some(now);
@@ -124,10 +208,10 @@ impl Driver for Flow {
         // Once the sensor has shown it is there, no pulses is a valid
         // reading (no flow), not an error.
         Ok(vec![
-            pulses_to_flow_lpm(pulses, seconds) * ML_PER_LITRE,
+            rate * 60.0 / PULSES_PER_LITRE * ML_PER_LITRE,
             self.total_pulses as f64 / PULSES_PER_LITRE,
             self.total_pulses as f64,
-            if seconds > 0.0 { pulses as f64 / seconds } else { 0.0 },
+            rate,
             (now - last_pulse).as_secs_f64(),
         ])
     }
@@ -153,6 +237,36 @@ impl Driver for Flow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pulses every `gap_ms`, `count` of them from 0, as nanoseconds.
+    fn pulses(rate: &mut PulseRate, gap_ms: u64, count: u64) -> u64 {
+        for i in 0..count {
+            rate.push(i * gap_ms * 1_000_000);
+        }
+        (count - 1) * gap_ms * 1_000_000
+    }
+
+    #[test]
+    fn steady_pulses_give_their_rate() {
+        // 40 pulses a second, looked at 5 ms after the newest one.
+        let mut rate = PulseRate::default();
+        let newest = pulses(&mut rate, 25, 40);
+        assert!((rate.rate(newest + 5_000_000) - 40.0).abs() < 0.01);
+        // Only the last 0.3 s count: about 13 pulses kept.
+        assert!(rate.times.len() <= 14, "{}", rate.times.len());
+    }
+
+    #[test]
+    fn the_rate_falls_at_once_when_the_turbine_stops() {
+        let mut rate = PulseRate::default();
+        let newest = pulses(&mut rate, 25, 40); // 40 Hz, then nothing
+        // 0.1 s after the last pulse: at most 10 pulses a second.
+        assert!(rate.rate(newest + 100_000_000) <= 10.0 + 1e-9);
+        // After 0.5 s: stopped.
+        assert_eq!(rate.rate(newest + 600_000_000), 0.0);
+        // No pulses at all: 0.
+        assert_eq!(PulseRate::default().rate(1_000_000_000), 0.0);
+    }
 
     #[test]
     fn pulse_rate_converts_to_flow() {

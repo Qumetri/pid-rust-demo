@@ -161,12 +161,12 @@ pub const SENSORS: [SensorInfo; 4] = [
                 controllable: false,
             },
         ],
-        // Once a second: the count then jumps by a smaller share of the
-        // reading (each pulse is 7 ml/min over 1 s, 14 over 0.5 s; at
-        // 100 % the reading wobbled half as much as with 0.5 s).
-        // The cost is a reading that lags the pump by about a second.
-        period: Duration::from_secs(1),
-        stale_after: Duration::from_secs(3),
+        // Ten times a second. The driver times the pulses of the last
+        // 0.3 s (flow.rs), so the reading is already smooth and each read
+        // is fresh. (From 11 December it was once a second, to calm a
+        // reading that counted whole pulses; timing made that unneeded.)
+        period: Duration::from_millis(100),
+        stale_after: Duration::from_secs(1),
     },
     SensorInfo {
         id: SensorId::Dht22,
