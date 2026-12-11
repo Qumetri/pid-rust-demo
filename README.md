@@ -11,7 +11,7 @@ learning the language and now runs the real touchscreen:
   **Raspberry** (white and raspberry) and **Ember** (black and orange).
 
 <p align="center">
-  <img src="docs/images/control.png" width="200" alt="Control page: live plot, auto/manual, setpoint, output, disturbance, input and output selection">
+  <img src="docs/images/control.png" width="200" alt="Control page: live plot, auto/manual, setpoint, output, pump B with its Random button, real rig switch">
   <img src="docs/images/tuning.png" width="200" alt="Tuning page: mode, gains, action, anti-windup, derivative filter, output limits">
   <img src="docs/images/sensors.png" width="200" alt="Sensors page: a card per sensor and output with wiring and live state">
   <img src="docs/images/stats.png" width="200" alt="Stats page: CPU, memory, storage, network and power (before the colour schemes)">
@@ -64,7 +64,7 @@ for drawing, and only the UI thread touches the screen.
 
 | Page | What it does |
 |---|---|
-| **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, disturbance, and the choice of input (simulated tank, ultrasonic level, flow, or a **cascade**: level loop → flow loop → pump, simulated or real) and output (simulation only, pump A, DAC) |
+| **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, **pump B** (the disturbance: 30–100 % by hand, or **Random**: a new value every 10 s), and the choice of input (simulated tank, ultrasonic level, flow, or a **cascade**: level loop → flow loop → pump, simulated or real) and output (simulation only, pump A, DAC) |
 | **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits. With a cascade input, also the inner flow loop's gains and the maximum flow |
 | **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet). **Current / Suggested** switches between today's wiring and the suggested plan with an external sensor port |
 | **Stats** | CPU (with a 60 s graph), memory, SD card, Ethernet/Wi-Fi, and power: under-voltage, throttling, core voltage, supply limits. It samples once a second, **only while the page is open** |
@@ -119,7 +119,7 @@ With the simulated tank on the Control page:
 
 - **Mode `P`** (Tuning page): the level stops short of the setpoint. PI and PID reach it.
 - **High `Ki`** (0.3 and up) with low `Kp`: about 2 cm of overshoot and a swing below the setpoint before it settles.
-- **Disturbance** at 50 %: the level dips, then the integral term pushes the pump harder and brings it back.
+- **Pump B** at 60 % (or **Random**): the level dips, then the integral term pushes the pump harder and brings it back.
 - **Anti-windup off**, then raise the setpoint to 40 cm (the pump saturates) and back to 20 cm: a much bigger
   overshoot than with anti-windup on.
 - **Manual**, move the output, then back to **Auto**: the output continues smoothly from where you left it.

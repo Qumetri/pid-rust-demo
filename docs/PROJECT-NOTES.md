@@ -429,7 +429,7 @@ written.
 
 ### Demo plan
 
-1. **Level control:** ultrasonic level → PID → pump A, pump B drains at the Disturbance slider's rate. This is already
+1. **Level control:** ultrasonic level → PID → pump A, pump B drains at the Pump B slider's rate (30–100 %, or Random every 10 s). This is already
    in the code. Main demo.
 2. **Flow control:** flow → PID → pump A. Fast; good for showing P, I and D. Already in the code.
 3. **Cascade:** level loop sets the flow setpoint, a flow loop drives pump A. Written on 9 December (see below);

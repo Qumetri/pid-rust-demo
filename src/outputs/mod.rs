@@ -7,8 +7,9 @@
 //!
 //! Roles in the rig (docs/IO-MAP.md):
 //!   Pump A   the controller's output: fills the tank
-//!   Pump B   the disturbance: drains the tank, set by the Disturbance
-//!            slider, to show how the controller fights a load change
+//!   Pump B   the disturbance: drains the tank, set by the Pump B slider
+//!            (30–100 %, or random every 10 s), to show how the
+//!            controller fights a load change
 //!   DAC      0–3.3 V analogue output for an external actuator, when the
 //!            box is used as a general-purpose controller
 //!
@@ -47,7 +48,7 @@ pub const OUTPUTS: [OutputInfo; 3] = [
         id: OutputId::PumpB,
         name: "Pump B (VMA409 channel B)",
         wiring: "ENB ← GPIO13 (pin 33), jumper off. IN3 ← 3.3 V (pin 17), IN4 → GND. GND ↔ pin 34",
-        role: "Disturbance: drains the tank (used with Pump A)",
+        role: "Disturbance: drains the tank, 30–100 % by hand or random (used with Pump A)",
     },
     OutputInfo {
         id: OutputId::Dac,

@@ -28,8 +28,9 @@ pub struct Settings {
     /// Automatic (the controller sets the output) or manual (by hand).
     pub auto: bool,
     pub manual_output: f64,
-    /// Second pump draining the tank (real rig) or extra outflow (simulator).
-    pub disturbance: f64,
+    /// Pump B, 0..1: drains the tank (the disturbance). Set by hand or by
+    /// the randomizer on the Control page, never below `PUMP_B_MIN`.
+    pub pump_b: f64,
     /// Where the measurement comes from: the simulator or a real sensor.
     pub input: Input,
     /// Where the output goes, besides the simulated tank.
@@ -72,6 +73,10 @@ pub struct Shared {
 /// - `Arc<T>` is a thread-safe reference-counted pointer, like
 ///   `std::shared_ptr`. Each thread gets its own handle to the same data.
 pub type SharedState = Arc<Mutex<Shared>>;
+
+/// Pump B's lowest setting: a small pump stalls below about 30 % PWM, so
+/// the slider starts there (and so does the pump).
+pub const PUMP_B_MIN: f64 = 0.3;
 
 /// Control period in seconds: 20 times per second, in real time.
 pub const DT: f64 = 0.05;
@@ -205,7 +210,8 @@ pub fn run_control_loop(
         };
         had_reading = measurement.is_some() && (flow.is_some() || !is_cascade);
 
-        plant.set_disturbance(settings.disturbance);
+        let pump_b = settings.pump_b.clamp(PUMP_B_MIN, 1.0);
+        plant.set_disturbance(pump_b);
         plant.step(output, DT);
 
         // Real outputs. Pump B (the disturbance) only runs together with
@@ -217,7 +223,7 @@ pub fn run_control_loop(
                 let wanted = if settings.output == Output::Device(slot.id) {
                     Some(output)
                 } else if slot.id == OutputId::PumpB && pump_rig {
-                    Some(settings.disturbance)
+                    Some(pump_b)
                 } else {
                     None
                 };
@@ -307,7 +313,7 @@ mod tests {
             setpoint: 20.0,
             auto: true,
             manual_output: 0.0,
-            disturbance: 0.0,
+            pump_b: PUMP_B_MIN,
             input: Input::SimulatedTank,
             output: Output::SimulationOnly,
             inner: InnerTuning::default(),

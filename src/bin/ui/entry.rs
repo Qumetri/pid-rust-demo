@@ -119,7 +119,7 @@ impl Field {
 /// window.slint.
 pub const SETPOINT: i32 = 0;
 const MANUAL_OUTPUT: i32 = 1;
-const DISTURBANCE: i32 = 2;
+const PUMP_B: i32 = 2;
 pub const KP: i32 = 3;
 pub const KI: i32 = 4;
 pub const KD: i32 = 5;
@@ -135,7 +135,7 @@ fn apply(window: &MainWindow, id: i32, value: f32) {
     match id {
         SETPOINT => window.set_setpoint(value),
         MANUAL_OUTPUT => window.set_manual_output(value),
-        DISTURBANCE => window.set_disturbance(value),
+        PUMP_B => window.set_pump_b(value),
         KP => window.set_kp(value),
         KI => window.set_ki(value),
         KD => window.set_kd(value),

@@ -59,7 +59,7 @@ it must correct.
 | DHT-22 | input | Monitoring only (slow, some reads fail). Enclosure temperature; could later switch the fan | driver (overlay in config.txt) |
 | GY-521 (MPU6050) | input | Monitoring only until its role is decided: pump vibration, rig tilt | driver (I2C on) |
 | Pump A on VMA409 channel A | output | **Controller output**: fills the tank | driver (PWM on) |
-| Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, set by hand, to show load rejection | driver (PWM on) |
+| Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, 30–100 % by hand or random every 10 s, to show load rejection | driver (PWM on) |
 | MCP4725 DAC | output | **Controller output** for external use: 0–3.3 V analogue | driver (I2C on) |
 | E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it and show it | planned |
 | 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | input | Settings changes page; Kp/Ki/Kd open that gain for the keypad; Reset cancels typing or restores the starting tuning | driver (`src/buttons.rs`, `src/bin/ui/panel.rs`), untested on the real buttons |
@@ -194,7 +194,7 @@ flowchart LR
 | **IN1, IN3** | Pi **3.3 V, pin 17** (one wire, bridged to both) | "Forward". 3.3 V counts as high for the L298N. The board's own +5V header pin also works and needs no wire to the Pi |
 | **IN2, IN4** | GND (the board's header GND) | "Not reverse" |
 | **MOTOR A** (2 screws) | Pump A | Fills the tank; the controller's output. If its flow is weak, swap its two leads |
-| **MOTOR B** (2 screws) | Pump B | Drains the tank; the Disturbance slider |
+| **MOTOR B** (2 screws) | Pump B | Drains the tank; the Pump B slider |
 
 Header pins at a glance, Pi side: **32 → ENA, 33 → ENB, 17 → IN1 + IN3, 34 → GND**. Pins 32, 33 and 34 sit next to
 each other, so one 3-wire lead does it; pin 17 is on the other side.
@@ -278,7 +278,7 @@ time, with the other columns left floating, and reads the four rows, which the P
 key at that row and column is pressed. Scanning all three columns takes well under a millisecond, so every 20 ms is
 plenty, and a key must read the same twice in a row to count (debouncing).
 
-**Using it:** tap the value at the right end of a slider row (setpoint, output, disturbance, gains, D filter, output
+**Using it:** tap the value at the right end of a slider row (setpoint, output, pump B, gains, D filter, output
 limits). It gets a frame; type the number and press `#` to set it. `*` is the decimal point; a second `*` clears what
 was typed. With nothing tapped, typing on the Control page goes to the setpoint. A value outside the slider's range is
 set to the nearest end; percentages are typed as 0–100. Changing page, or tapping the value again, cancels. The
@@ -338,7 +338,11 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
   names the missing one. If the pump is at its limit and still short of the flow setpoint, the level loop's integral is
   held (anti-windup across both loops).
 - **Output to** (Control page): Simulation only (nothing real moves), Pump A or DAC. The simulated tank always runs
-  too. When Pump A is selected, Pump B follows the Disturbance slider.
+  too. When Pump A is selected, Pump B follows the Pump B slider: 30–100 % (a small pump stalls below about 30 %,
+  so 30 % is also the default), or with **Random** on, a new whole-percent value every 10 s, at least 10 points from the
+  last; the slider follows it and is locked until Random is turned off.
+  In the simulated cascade, pump B above about 50 % drains more than the default Max flow (10 l/min, Tuning page) can
+  replace, so the level sags until pump B eases off: raise Max flow to about 18 l/min to cover the whole range.
 - **Auto/manual** (Control page): in manual the Output slider sets the output by hand. The controller tracks it,
   so going back to auto continues from the same output (bumpless). In P and PD modes there is no integral to absorb
   the difference, so a small jump remains.

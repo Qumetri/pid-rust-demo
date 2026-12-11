@@ -7,8 +7,8 @@
 //!               exits; the service runs it after the program stops.
 //!
 //! Four pages, chosen with tabs at the bottom:
-//!   Control  plot, auto/manual, setpoint, output, disturbance, input
-//!            and output selection
+//!   Control  plot, auto/manual, setpoint, output, pump B (by hand or
+//!            random every 10 s), input and output selection
 //!   Tuning   mode, gains, action, anti-windup, derivative filter, limits
 //!   Sensors  every sensor and output with its wiring and live state,
 //!            then a picture of the 40-pin header (src/pins.rs)
@@ -26,6 +26,7 @@
 //!   panel.rs       the buttons under the screen (Settings, Kp, Ki, Kd,
 //!                  Reset)
 //!   stats_page.rs  the Stats page and its thread
+//!   pump_b.rs      the Random button for pump B
 //!
 //! Two colour schemes, switched with the round button next to the tabs:
 //! Raspberry (white and raspberry) and Ember (black and orange).
@@ -52,11 +53,14 @@ mod control;
 mod entry;
 mod panel;
 mod plot;
+mod pump_b;
 mod source;
 mod stats_page;
 
 use cards::{buttons_row, detected_row, keypad_row, output_rows, sensor_rows, update_rows};
-use control::{run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN};
+use control::{
+    run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN, PUMP_B_MIN,
+};
 use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
 use pid_rust_demo::cascade::InnerTuning;
 use pid_rust_demo::keypad::{self, KeyQueue, KeypadStatus};
@@ -136,6 +140,8 @@ fn main() -> Result<(), slint::PlatformError> {
     connect_pin_map(&window);
     connect_real_switch(&window, inputs.clone(), output_choices.clone());
     connect_settings(&window, &shared, inputs, output_choices);
+    // Kept until the end of `main`, like the screen timer below.
+    let _pump_b_timer = pump_b::connect(&window);
     connect_sensor_switches(&window, &board);
     let editor = entry::SharedEditor::default();
     entry::connect(&window, &editor);
@@ -198,7 +204,7 @@ fn starting_settings(input: Input, output: Output) -> Settings {
         setpoint: 20.0,
         auto: true,
         manual_output: 0.0,
-        disturbance: 0.0,
+        pump_b: PUMP_B_MIN,
         input,
         output,
         inner: InnerTuning::default(),
@@ -219,6 +225,7 @@ fn show_starting_values(
     window.set_ki(initial.gains.ki as f32);
     window.set_kd(initial.gains.kd as f32);
     window.set_setpoint(initial.setpoint as f32);
+    window.set_pump_b(initial.pump_b as f32);
     window.set_inner_kp(initial.inner.kp as f32);
     window.set_inner_ki(initial.inner.ki as f32);
     window.set_max_flow(initial.inner.max_flow as f32);
@@ -448,7 +455,7 @@ fn read_settings(window: &MainWindow, input: Input, output: Output) -> Settings 
         setpoint: window.get_setpoint() as f64,
         auto: window.get_auto(),
         manual_output: window.get_manual_output() as f64,
-        disturbance: window.get_disturbance() as f64,
+        pump_b: window.get_pump_b() as f64,
         input,
         output,
         inner: InnerTuning {

@@ -385,7 +385,12 @@ export component MainWindow inherits Window {
     // In manual: the output set by hand. In auto: Rust keeps it equal
     // to the live output, so switching to manual starts from there.
     in-out property <float> manual-output;
-    in-out property <float> disturbance;
+    // Pump B drains the tank (the disturbance), set by hand: 30–100 %,
+    // since a small pump stalls below about 30 %. With the randomizer on,
+    // Rust picks a new value every 10 s and the slider follows it.
+    in-out property <float> pump-b: 0.3;
+    in-out property <bool> pump-b-random;
+    callback pump-b-random-changed();
     in-out property <int> input-index: 0;
     in-out property <int> output-index: 0;
     // Tuning page
@@ -673,14 +678,35 @@ export component MainWindow inherits Window {
                 value <=> root.manual-output;
                 changed => { root.settings-changed(); }
             }
-            TuneSlider {
-                field: 2;
-                label: "Disturbance";
-                decimals: 0;
-                scale: 100;
-                suffix: " %";
-                value <=> root.disturbance;
-                changed => { root.settings-changed(); }
+            // Pump B (drains the tank) by hand, or a new random value every
+            // 10 s while Random is on.
+            HorizontalLayout {
+                spacing: 8px;
+                TuneSlider {
+                    field: 2;
+                    label: "Pump B";
+                    note: root.pump-b-random ? "random, 10 s" : "by hand";
+                    enabled: !root.pump-b-random;
+                    minimum: 0.3;
+                    decimals: 0;
+                    scale: 100;
+                    suffix: " %";
+                    value <=> root.pump-b;
+                    changed => { root.settings-changed(); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Chip {
+                        text: "Random";
+                        on: root.pump-b-random;
+                        // Always a dot, so the chip keeps its width when it turns on.
+                        dot: root.pump-b-random ? Theme.accent : Theme.line-strong;
+                        clicked => {
+                            root.pump-b-random = !root.pump-b-random;
+                            root.pump-b-random-changed();
+                        }
+                    }
+                }
             }
             // Manual: pick the input and output freely (for testing a pump
             // by hand, say). Auto: one button flips between the simulation
