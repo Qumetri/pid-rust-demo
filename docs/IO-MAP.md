@@ -374,6 +374,17 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
   only: Manual and the safe "no reading" output still go to 0 %. Measure where pump A really starts (Manual, raise
   Output) and set the minimum just below it. The Reset button restores 50 %. The simulated
   tank's pumps stall below 50 % too, so the simulator behaves like the rig.
+- **Auto-tune** (Tuning page, since 11 December 2026; `src/autotune.rs`): in Auto, with any single-loop input (not a
+  cascade), **Start auto-tune** replaces the PID with a relay: the output jumps between *Minimum* and *Maximum* each
+  time the value crosses the setpoint (with a dead band: 15 ml/min for flow, 1 % of the range for a level). After two
+  warm-up swings it averages three steady ones (period within 30 %) for the ultimate period Tu and the ultimate gain
+  Ku = 4d / (π √(a² − ε²)), then suggests gains for the selected mode by the Tyreus–Luyben rule (PI: Kp = Ku/3.2,
+  Ti = 2.2 Tu; PID: Kp = Ku/2.2, Ti = 2.2 Tu, Td = Tu/6.3). **Apply and save** puts them on the page and writes them to
+  `~/.config/pid-ui/tuning.txt`, one line per input; choosing that input (or restarting with it) loads them again, and
+  Reset goes back to them. Delete the file to return to the built-in gains. The test stops by itself on Manual, a
+  change of input, a lost reading, no crossing for 3 min, or 10 min in all. Put the setpoint where the loop normally
+  works and the limits where the pump is safe: the output only ever uses those two values. On a model of pump A
+  (the measured curve, a once-a-second reading) it finds Tu about 2 s and suggests PI Kp 0.25, Ki 0.056.
 - **Safety**: outputs start at 0 % and return to 0 % when deselected. If the program ends, crashes or is killed,
   the service runs `ui --safe-outputs`. A panic in any thread switches the outputs off and restarts the program. The
   e-stop stays the only real protection: it must cut pump power in hardware.

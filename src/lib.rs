@@ -8,6 +8,7 @@
 //! `pub mod` makes each file (or folder with a mod.rs) part of the library
 //! and visible to its users.
 
+pub mod autotune;
 pub mod buttons;
 pub mod cascade;
 pub mod detect;

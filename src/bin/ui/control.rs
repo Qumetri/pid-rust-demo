@@ -1,10 +1,11 @@
 //! The control side: the settings the screen can change, the samples the
 //! plot shows, and the control loop that runs in its own thread.
 
+use pid_rust_demo::autotune::{self, Progress, RelayTuner, Ultimate};
 use pid_rust_demo::cascade::{Cascade, InnerTuning};
 use pid_rust_demo::estop::EStop;
 use pid_rust_demo::outputs::{Output, OutputBoard, OutputId, Slot, OUTPUTS};
-use pid_rust_demo::pid::{Gains, Mode, Options, Pid};
+use pid_rust_demo::pid::{Action, Gains, Mode, Options, Pid};
 use pid_rust_demo::plant::{Plant, WaterTank};
 use pid_rust_demo::sensors::flow::ML_PER_LITRE;
 use pid_rust_demo::sensors::{
@@ -65,6 +66,33 @@ pub struct Shared {
     /// the integral and the derivative history. The control thread clears
     /// the flag when it has done so.
     pub reset_controller: bool,
+    /// Set by the UI: Some(true) starts an auto-tune, Some(false) stops
+    /// it. The control thread takes it (leaving None) and answers in
+    /// `autotune`.
+    pub autotune_request: Option<bool>,
+    /// What the auto-tune is doing, for the Tuning page.
+    pub autotune: AutotuneStatus,
+}
+
+/// The auto-tune's state, as the Tuning page shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AutotuneStatus {
+    Idle,
+    /// The relay test is on; `cycles` full oscillations so far.
+    Running { cycles: usize, seconds: f64 },
+    /// Finished: the process's ultimate point and the gains suggested for
+    /// `mode` on `input`, waiting for Apply or Discard.
+    Done {
+        result: Ultimate,
+        mode: Mode,
+        gains: Gains,
+        input: Input,
+    },
+    /// Did not start, or stopped early, with the reason.
+    Failed(String),
+    /// The suggested gains were applied; the text says where they were
+    /// saved (or why saving failed).
+    Applied(String),
 }
 
 /// The type both threads hold.
@@ -112,6 +140,62 @@ const SAFE_OUTPUT: f64 = 0.0;
 /// cascade gets the same lag, so gains tuned on it suit the rig better.
 const SIM_FLOW_LAG_S: f64 = 1.0;
 
+/// The relay's dead band for the auto-tune, in the input's own units: it
+/// must be wider than the reading's jitter, or noise flicks the relay.
+/// The flow reading moves in steps of about 7 ml/min (one pulse a second)
+/// and jitters by one or two, so 15 ml/min; a level, 1 % of its range
+/// (0.4 cm), above the ultrasonic sensor's few millimetres of noise.
+fn autotune_band(input: Input) -> f64 {
+    match input {
+        Input::Sensor {
+            sensor: SensorId::Flow,
+            signal: FLOW_RATE,
+        } => 15.0,
+        _ => 0.01 * input.max(),
+    }
+}
+
+/// A running auto-tune: the relay test and what it was started for.
+struct Tuning {
+    tuner: RelayTuner,
+    input: Input,
+    mode: Mode,
+    seconds: f64,
+}
+
+/// Start an auto-tune, or say why it cannot start.
+fn start_autotune(settings: &Settings, measurement: Option<f64>) -> Result<Tuning, String> {
+    if matches!(settings.input, Input::Cascade { .. }) {
+        return Err("auto-tune works on one loop: pick an input other than a cascade".into());
+    }
+    if !settings.auto {
+        return Err("switch to Auto first (Control page)".into());
+    }
+    if measurement.is_none() {
+        return Err(format!("{}: no reading", settings.input.label()));
+    }
+    if settings.out_max - settings.out_min < 0.05 {
+        return Err("the output limits are too close together".into());
+    }
+    let scale = settings.input.pid_scale();
+    let sign = match settings.options.action {
+        Action::Normal => 1.0,
+        Action::Inverted => -1.0,
+    };
+    Ok(Tuning {
+        tuner: RelayTuner::new(
+            settings.setpoint / scale,
+            sign,
+            autotune_band(settings.input) / scale,
+            settings.out_min,
+            settings.out_max,
+        ),
+        input: settings.input,
+        mode: settings.mode,
+        seconds: 0.0,
+    })
+}
+
 /// The newest value of one sensor signal, or None if it is stale.
 fn fresh(board: &SensorBoard, sensor: SensorId, signal: usize) -> Option<f64> {
     let info: &SensorInfo = &SENSORS[sensor as usize];
@@ -138,15 +222,22 @@ pub fn run_control_loop(
     let mut had_reading = true;
     // One slot per real output; each opens its device when first needed.
     let mut slots: Vec<Slot> = OUTPUTS.iter().map(|info| Slot::new(info.id)).collect();
+    // The auto-tune, while one runs.
+    let mut tuning: Option<Tuning> = None;
 
     loop {
         // Take a copy of the settings. Settings is `Copy`, so reading the
         // field copies the value out; the guard is dropped at the end of
         // the block and the mutex is free again before any maths.
-        let (settings, reset) = {
+        let (settings, reset, autotune_request) = {
             let mut guard = shared.lock().unwrap();
-            // `mem::take` reads the flag and leaves `false` behind.
-            (guard.settings, std::mem::take(&mut guard.reset_controller))
+            // `mem::take` reads the flag and leaves `false` (or None)
+            // behind.
+            (
+                guard.settings,
+                std::mem::take(&mut guard.reset_controller),
+                guard.autotune_request.take(),
+            )
         };
         controller.set_mode(settings.mode);
         controller.set_gains(settings.gains);
@@ -187,7 +278,78 @@ pub fn run_control_loop(
         let is_cascade = matches!(settings.input, Input::Cascade { .. });
         let mut flow_setpoint = f64::NAN;
 
-        let output = if is_cascade {
+        // The auto-tune: start or stop it, and while it runs its relay
+        // drives the output instead of the PID (see autotune.rs).
+        let mut autotune_output = None;
+        let mut new_status = None;
+        match autotune_request {
+            Some(true) if tuning.is_none() => match start_autotune(&settings, measurement) {
+                Ok(started) => tuning = Some(started),
+                Err(reason) => new_status = Some(AutotuneStatus::Failed(reason)),
+            },
+            Some(false) if tuning.is_some() => {
+                tuning = None;
+                new_status = Some(AutotuneStatus::Failed("stopped".into()));
+            }
+            _ => {}
+        }
+        if let Some(running) = tuning.as_mut() {
+            // Anything that changes what is being tuned ends the test.
+            let abort = if !settings.auto {
+                Some("switched to Manual".to_string())
+            } else if settings.input != running.input {
+                Some("the input changed".to_string())
+            } else if measurement.is_none() {
+                Some(format!("{}: lost the reading", running.input.label()))
+            } else {
+                None
+            };
+            let scale = running.input.pid_scale();
+            // `abort` is Some whenever the measurement is missing, so the
+            // last arm is only a fallback.
+            let progress = match (abort, measurement) {
+                (Some(reason), _) => Progress::Failed(reason),
+                (None, Some(value)) => {
+                    running.seconds += DT;
+                    running.tuner.step(value / scale, DT)
+                }
+                (None, None) => Progress::Failed("no reading".into()),
+            };
+            match progress {
+                Progress::Running { output, cycles } => {
+                    autotune_output = Some(output);
+                    new_status = Some(AutotuneStatus::Running {
+                        cycles,
+                        seconds: running.seconds,
+                    });
+                }
+                Progress::Done(result) => {
+                    new_status = Some(AutotuneStatus::Done {
+                        result,
+                        mode: running.mode,
+                        gains: autotune::suggest(running.mode, result),
+                        input: running.input,
+                    });
+                }
+                Progress::Failed(reason) => new_status = Some(AutotuneStatus::Failed(reason)),
+            }
+            if autotune_output.is_none() {
+                // The test is over: the PID takes over from where the
+                // output is now, without a jump (bumpless).
+                tuning = None;
+                if let Some(value) = measurement {
+                    let last = shared.lock().unwrap().history.back().map_or(0.0, |s| s.output);
+                    controller.track(settings.setpoint / scale, value / scale, last);
+                }
+            }
+        }
+        if let Some(status) = new_status {
+            shared.lock().unwrap().autotune = status;
+        }
+
+        let output = if let Some(relay) = autotune_output {
+            relay
+        } else if is_cascade {
             // `zip` gives Some((level, flow)) only when both are there:
             // the cascade needs both readings.
             match (settings.auto, measurement.zip(flow)) {
@@ -602,5 +764,100 @@ mod tests {
             ..settings
         };
         assert_eq!(single_loop_step(&mut pid, &manual, Some(800.0), true), 0.0);
+    }
+
+    #[test]
+    fn autotune_refuses_a_cascade_manual_or_missing_reading() {
+        let flow = flow_settings(true, 250.0, START, Mode::Pi);
+        let cascade = Settings {
+            input: Input::Cascade { simulated: true },
+            ..flow
+        };
+        let manual = Settings {
+            auto: false,
+            ..flow
+        };
+        // `.err()` keeps only the reason; `unwrap_or_default` gives ""
+        // if it unexpectedly started.
+        let why = |s: &Settings, m: Option<f64>| start_autotune(s, m).err().unwrap_or_default();
+        assert!(why(&cascade, Some(20.0)).contains("cascade"));
+        assert!(why(&manual, Some(200.0)).contains("Auto"));
+        assert!(why(&flow, None).contains("no reading"));
+        assert!(start_autotune(&flow, Some(200.0)).is_ok());
+    }
+
+    /// The real flow reading, step by step: the water follows the pump
+    /// within about 0.3 s, and the sensor counts pulses for a whole second
+    /// and then holds that average until the next count (sensors/flow.rs).
+    struct FlowRig {
+        water: f64,
+        sum: f64,
+        steps: usize,
+        reading: f64,
+    }
+
+    impl FlowRig {
+        fn new() -> Self {
+            FlowRig {
+                water: 0.0,
+                sum: 0.0,
+                steps: 0,
+                reading: 0.0,
+            }
+        }
+
+        /// Advance one control period with this output; the reading.
+        fn step(&mut self, output: f64) -> f64 {
+            self.water += (pump_ml_per_min(output) - self.water) * DT / (0.3 + DT);
+            self.sum += self.water;
+            self.steps += 1;
+            if self.steps as f64 * DT >= 1.0 {
+                self.reading = self.sum / self.steps as f64;
+                self.sum = 0.0;
+                self.steps = 0;
+            }
+            self.reading
+        }
+    }
+
+    /// The whole auto-tune on pump A's measured flow curve, with the
+    /// once-a-second reading and the output limits 50-100 %: it must
+    /// finish, suggest gains that fit the Tuning page's sliders, and those
+    /// PI gains must then hold the setpoint.
+    #[test]
+    fn autotune_on_the_measured_pump_gives_working_gains() {
+        let settings = Settings {
+            out_min: OUTPUT_MIN,
+            ..flow_settings(true, 250.0, START, Mode::Pi)
+        };
+        let scale = settings.input.pid_scale();
+        let mut tuning = start_autotune(&settings, Some(0.0)).unwrap();
+        let mut rig = FlowRig::new();
+        let mut flow = 0.0;
+        let result = loop {
+            match tuning.tuner.step(flow / scale, DT) {
+                Progress::Running { output, .. } => flow = rig.step(output),
+                Progress::Done(result) => break result,
+                Progress::Failed(reason) => panic!("{reason}"),
+            }
+        };
+        let gains = autotune::suggest(Mode::Pi, result);
+        // The sliders go to Kp 1 and Ki 0.5.
+        assert!(gains.kp < 1.0 && gains.ki < 0.5, "{result:?} {gains:?}");
+
+        let tuned = Settings { gains, ..settings };
+        let mut pid = Pid::new(Mode::Pi, gains, OUTPUT_MIN, 1.0);
+        let mut last_minute = Vec::new();
+        for step in 0..(180.0 / DT) as usize {
+            let output = single_loop_step(&mut pid, &tuned, Some(flow), true);
+            flow = rig.step(output);
+            if step as f64 * DT >= 120.0 {
+                last_minute.push(flow);
+            }
+        }
+        // The reading moves in whole-second counts, so judge the average
+        // over the last minute.
+        let average = last_minute.iter().sum::<f64>() / last_minute.len() as f64;
+        assert!((average - 250.0).abs() < 5.0, "{result:?} {gains:?}: {average}");
     }
 }

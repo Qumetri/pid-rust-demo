@@ -9,7 +9,8 @@
 //! Four pages, chosen with tabs at the bottom:
 //!   Control  plot, auto/manual, setpoint, output, pump B (by hand or
 //!            random every 10 s), input and output selection
-//!   Tuning   mode, gains, action, anti-windup, derivative filter, limits
+//!   Tuning   mode, gains, action, anti-windup, derivative filter, limits,
+//!            auto-tune (a relay test that suggests the gains)
 //!   Sensors  every sensor and output with its wiring and live state,
 //!            then a picture of the 40-pin header (src/pins.rs)
 //!   Stats    CPU, memory, storage, network and power of the Pi, sampled
@@ -29,6 +30,7 @@
 //!   pump_b.rs      the Random button for pump B
 //!   estop.rs       the e-stop: warning on screen, switch to simulation
 //!                  (estop.slint draws the warning)
+//!   saved_tuning.rs  gains saved by the auto-tune (~/.config/pid-ui)
 //!
 //! Two colour schemes, switched with the round button next to the tabs:
 //! Raspberry (white and raspberry) and Ember (black and orange).
@@ -59,6 +61,7 @@ mod estop;
 mod panel;
 mod plot;
 mod pump_b;
+mod saved_tuning;
 mod source;
 mod stats_page;
 
@@ -66,8 +69,8 @@ use cards::{
     buttons_row, detected_row, estop_row, keypad_row, output_rows, sensor_rows, update_rows,
 };
 use control::{
-    carry_setpoint, run_control_loop, status_text, Sample, Settings, Shared, SharedState,
-    HISTORY_LEN, OUTPUT_MIN, PUMP_B_MIN,
+    carry_setpoint, run_control_loop, status_text, AutotuneStatus, Sample, Settings, Shared,
+    SharedState, HISTORY_LEN, OUTPUT_MIN, PUMP_B_MIN,
 };
 use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
 use pid_rust_demo::cascade::InnerTuning;
@@ -117,11 +120,19 @@ fn main() -> Result<(), slint::PlatformError> {
         .iter()
         .position(|i| *i == STARTING_INPUT)
         .unwrap_or(0);
-    let initial = starting_settings(inputs[start_input], output_choices[0]);
+    let mut initial = starting_settings(inputs[start_input], output_choices[0]);
+    // Gains the auto-tune saved for this input win over the built-in ones
+    // (and are what the Reset button goes back to).
+    if let Some((mode, gains)) = saved_tuning::find(initial.input) {
+        initial.mode = mode;
+        initial.gains = gains;
+    }
     let shared: SharedState = Arc::new(Mutex::new(Shared {
         settings: initial,
         history: VecDeque::with_capacity(HISTORY_LEN),
         reset_controller: false,
+        autotune_request: None,
+        autotune: AutotuneStatus::Idle,
     }));
 
     // Start the sensor threads. They run whether or not a sensor is the
@@ -158,6 +169,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let estop_test = Arc::clone(&estop_state);
     window.on_estop_test(move || estop_test.toggle_test());
     connect_settings(&window, &shared, inputs, output_choices);
+    connect_autotune(&window, &shared);
     // Kept until the end of `main`, like the screen timer below.
     let _pump_b_timer = pump_b::connect(&window);
     connect_sensor_switches(&window, &board);
@@ -240,6 +252,7 @@ fn show_starting_values(
     inputs: &[Input],
     output_choices: &[Output],
 ) {
+    window.set_mode_index(panel::mode_index(initial.mode));
     window.set_kp(initial.gains.kp as f32);
     window.set_ki(initial.gains.ki as f32);
     window.set_kd(initial.gains.kd as f32);
@@ -437,6 +450,10 @@ fn connect_settings(
             window.set_setpoint(setpoint as f32);
             // The Tuning page shows the inner loop's settings only then.
             window.set_cascade(matches!(input, Input::Cascade { .. }));
+            // Gains the auto-tune saved for this input, if any.
+            if let Some((mode, gains)) = saved_tuning::find(input) {
+                show_gains(&window, mode, gains);
+            }
         }
 
         let settings = read_settings(&window, input, output);
@@ -448,6 +465,79 @@ fn connect_settings(
         // holding the lock, which the panic handler then deals with.
         shared.lock().unwrap().settings = settings;
     });
+}
+
+/// Put a mode and gains on the Tuning page.
+fn show_gains(window: &MainWindow, mode: Mode, gains: Gains) {
+    window.set_mode_index(panel::mode_index(mode));
+    window.set_kp(gains.kp as f32);
+    window.set_ki(gains.ki as f32);
+    window.set_kd(gains.kd as f32);
+}
+
+/// The auto-tune's four buttons on the Tuning page. Start and Stop only
+/// leave a request for the control thread, which runs the test
+/// (control.rs); Apply puts the suggested gains on the page and saves them.
+fn connect_autotune(window: &MainWindow, shared: &SharedState) {
+    let state = Arc::clone(shared);
+    window.on_autotune_start(move || state.lock().unwrap().autotune_request = Some(true));
+    let state = Arc::clone(shared);
+    window.on_autotune_stop(move || state.lock().unwrap().autotune_request = Some(false));
+    let state = Arc::clone(shared);
+    window.on_autotune_discard(move || state.lock().unwrap().autotune = AutotuneStatus::Idle);
+
+    let state = Arc::clone(shared);
+    let window_weak = window.as_weak();
+    window.on_autotune_apply(move || {
+        let window = window_weak.unwrap();
+        // `clone` so the lock is released before the window is touched.
+        let status = state.lock().unwrap().autotune.clone();
+        let AutotuneStatus::Done {
+            mode, gains, input, ..
+        } = status
+        else {
+            return;
+        };
+        show_gains(&window, mode, gains);
+        // Hand the new gains to the control thread, as a slider does.
+        window.invoke_settings_changed();
+        let note = match saved_tuning::save(input, mode, gains) {
+            Ok(path) => format!("Applied, and saved to {}.", path.display()),
+            Err(error) => format!("Applied, but not saved: {error}."),
+        };
+        state.lock().unwrap().autotune = AutotuneStatus::Applied(note);
+    });
+}
+
+/// The auto-tune's state for the Tuning page: (state number, text).
+fn autotune_view(status: &AutotuneStatus) -> (i32, String) {
+    match status {
+        AutotuneStatus::Idle => (0, String::new()),
+        AutotuneStatus::Running { cycles, seconds } => (
+            1,
+            format!("Running: {cycles} full swings so far, {seconds:.0} s. It needs about 5 steady ones."),
+        ),
+        AutotuneStatus::Done {
+            result,
+            mode,
+            gains,
+            input,
+        } => (
+            2,
+            format!(
+                "{}: Ku {:.3}, Tu {:.1} s. Suggested for {}: Kp {:.3}, Ki {:.4}, Kd {:.3}.",
+                input.label(),
+                result.ku,
+                result.tu,
+                saved_tuning::mode_name(*mode),
+                gains.kp,
+                gains.ki,
+                gains.kd
+            ),
+        ),
+        AutotuneStatus::Failed(reason) => (3, format!("Auto-tune: {reason}.")),
+        AutotuneStatus::Applied(note) => (0, note.clone()),
+    }
 }
 
 /// Read every control on the Control and Tuning pages.
@@ -688,10 +778,19 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
     // Copy what we need out and release the lock straight away, so the
     // control thread is blocked for as short a time as possible. The
     // inner braces end the guard's scope.
-    let (history, settings): (Vec<Sample>, Settings) = {
+    let (history, settings, autotune): (Vec<Sample>, Settings, AutotuneStatus) = {
         let guard = shared.lock().unwrap();
-        (guard.history.iter().copied().collect(), guard.settings)
+        (
+            guard.history.iter().copied().collect(),
+            guard.settings,
+            guard.autotune.clone(),
+        )
     };
+    let (autotune_state, autotune_text) = autotune_view(&autotune);
+    window.set_autotune_state(autotune_state);
+    if window.get_autotune_text() != autotune_text.as_str() {
+        window.set_autotune_text(autotune_text.into());
+    }
 
     // `.iter().map(...)` transforms each sample lazily; the closure
     // `|s| s.measured` picks one field. `.into()` converts a Rust String
@@ -729,7 +828,11 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
             Output::Device(id) => output_board.lock().unwrap()[id as usize].error.clone(),
             Output::SimulationOnly => None,
         };
-        window.set_status(status_text(&settings, latest, output_error).into());
+        let mut status = status_text(&settings, latest, output_error);
+        if let AutotuneStatus::Running { cycles, .. } = autotune {
+            status = format!("AUTO-TUNE, swing {cycles}  {status}");
+        }
+        window.set_status(status.into());
     }
 }
 

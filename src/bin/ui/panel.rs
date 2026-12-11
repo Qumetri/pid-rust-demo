@@ -84,7 +84,7 @@ fn with_term(mode: i32, button: Button) -> i32 {
     }
 }
 
-fn mode_index(mode: Mode) -> i32 {
+pub fn mode_index(mode: Mode) -> i32 {
     match mode {
         Mode::P => 0,
         Mode::Pi => 1,

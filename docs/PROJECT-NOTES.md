@@ -517,6 +517,15 @@ tank has its own 18 l/min pump and is fine). Pump A already moves water at 50 %,
 always find it by its address `fe20c000`, as `src/hw/pwm.rs` does. For a finer calibration: note "Pulses", pump into a
 measuring jug, note "Pulses" again and divide the difference by the litres.
 
+### PID auto-tune (11 December 2026)
+
+A **relay auto-tune** on the Tuning page (`src/autotune.rs`, wired in `control.rs`, saved by `saved_tuning.rs`): the
+output toggles between the output limits around the setpoint, the oscillation's period and size give Ku and Tu, and the
+Tyreus–Luyben rule suggests gains for the selected mode. Results are applied only on **Apply and save** and saved per
+input in `~/.config/pid-ui/tuning.txt`. Single loops only; the cascade would need its inner loop tuned first, then
+the outer loop with the relay on the flow setpoint (not done). Ki and Kd now show 3 decimals. To try on the rig:
+input **Flow rate**, output **Pump A**, Auto, setpoint about 250 ml/min, Tuning page → Start auto-tune.
+
 ### Checklist for the next session on the Pi
 
 1. `git pull --ff-only`, rebuild, restart the UI.
