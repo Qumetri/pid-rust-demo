@@ -5,6 +5,7 @@ use pid_rust_demo::cascade::{Cascade, InnerTuning};
 use pid_rust_demo::outputs::{Output, OutputBoard, OutputId, Slot, OUTPUTS};
 use pid_rust_demo::pid::{Gains, Mode, Options, Pid};
 use pid_rust_demo::plant::{Plant, WaterTank};
+use pid_rust_demo::sensors::flow::ML_PER_LITRE;
 use pid_rust_demo::sensors::{
     Input, SensorBoard, SensorId, SensorInfo, FLOW_RATE, SENSORS, ULTRASONIC_LEVEL,
 };
@@ -74,9 +75,25 @@ pub struct Shared {
 ///   `std::shared_ptr`. Each thread gets its own handle to the same data.
 pub type SharedState = Arc<Mutex<Shared>>;
 
-/// Pump B's lowest setting: a small pump stalls below about 30 % PWM, so
-/// the slider starts there (and so does the pump).
-pub const PUMP_B_MIN: f64 = 0.3;
+/// The PWM duty where the rig's pumps start to turn. The pump supply is
+/// 7 V and cannot go higher; the VMA409 (L298N) loses about 2 V, so a pump
+/// gets about 5 V at 100 % and roughly 0.5 × 5 V = 2.5 V on average at
+/// 50 %, about where a small DC pump starts. **An estimate, not measured
+/// on the rig**: find the real point in Manual (raise Output until pump A
+/// turns) and put it here. The simulated tank's pumps stall below it too,
+/// so the simulator behaves like the rig.
+pub const PUMP_START: f64 = 0.5;
+
+/// The starting "Output min" (Tuning page): just where the pump starts, so
+/// in Auto the PID never winds up through a band that moves no water, yet
+/// the pump can still stand still at the minimum. Manual and the safe
+/// "no reading" output still go down to 0 %. Lower it on the Tuning page
+/// for the DAC.
+pub const OUTPUT_MIN: f64 = PUMP_START;
+
+/// Pump B's lowest setting, and its default: the point where it starts, so
+/// the slider's left end is "stopped" and every step up drains the tank.
+pub const PUMP_B_MIN: f64 = PUMP_START;
 
 /// Control period in seconds: 20 times per second, in real time.
 pub const DT: f64 = 0.05;
@@ -115,7 +132,7 @@ pub fn run_control_loop(
     let mut sim_flow = 0.0;
     // The simulated tank always runs on the controller's output, so the
     // demo works with or without real hardware.
-    let mut plant: Box<dyn Plant> = Box::new(WaterTank::new());
+    let mut plant: Box<dyn Plant> = Box::new(WaterTank::with_dead_zone(PUMP_START));
     let mut last_input = initial.input;
     let mut had_reading = true;
     // One slot per real output; each opens its device when first needed.
@@ -161,7 +178,9 @@ pub fn run_control_loop(
             Input::Cascade { simulated: true } => (Some(plant.measure()), Some(sim_flow)),
             Input::Cascade { simulated: false } => (
                 fresh(&board, SensorId::Ultrasonic, ULTRASONIC_LEVEL),
-                fresh(&board, SensorId::Flow, FLOW_RATE),
+                // The cascade's flow loop works in l/min; the sensor
+                // reports ml/min.
+                fresh(&board, SensorId::Flow, FLOW_RATE).map(|ml| ml / ML_PER_LITRE),
             ),
         };
         let is_cascade = matches!(settings.input, Input::Cascade { .. });
@@ -188,25 +207,7 @@ pub fn run_control_loop(
                 (true, None) => SAFE_OUTPUT,
             }
         } else {
-            // A `match` on a pair handles all four combinations explicitly.
-            match (settings.auto, measurement) {
-                // Manual: the hand-set value goes out unchanged, and the
-                // controller follows along for a bumpless return to auto.
-                (false, Some(value)) => {
-                    controller.track(settings.setpoint, value, settings.manual_output);
-                    settings.manual_output
-                }
-                (false, None) => settings.manual_output,
-                (true, Some(value)) => {
-                    // Coming back from a failure: do not differentiate
-                    // across the gap or reuse an integral from before it.
-                    if !had_reading {
-                        controller.reset();
-                    }
-                    controller.update(settings.setpoint, value, DT)
-                }
-                (true, None) => SAFE_OUTPUT,
-            }
+            single_loop_step(&mut controller, &settings, measurement, had_reading)
         };
         had_reading = measurement.is_some() && (flow.is_some() || !is_cascade);
 
@@ -258,9 +259,56 @@ pub fn run_control_loop(
     }
 }
 
+/// The setpoint after switching inputs: the same fraction of the new
+/// input's range, rounded to its decimals. A level of 20 of 40 cm becomes
+/// a flow of 1250 of 2500 ml/min, not 20 ml/min, which the pump cannot
+/// even hold.
+pub fn carry_setpoint(setpoint: f64, from: Input, to: Input) -> f64 {
+    if from.unit() == to.unit() && from.max() == to.max() {
+        return setpoint.clamp(0.0, to.max());
+    }
+    let fraction = (setpoint / from.max()).clamp(0.0, 1.0);
+    let step = 10f64.powi(to.decimals() as i32);
+    (fraction * to.max() * step).round() / step
+}
+
+/// One step of the single loop (every input except the cascade): the
+/// output for this measurement. The PID sees the setpoint and measurement
+/// in the input's control units (`Input::pid_scale`: l/min for the flow
+/// rate, which is shown in ml/min); the plot keeps the shown units.
+fn single_loop_step(
+    controller: &mut Pid,
+    settings: &Settings,
+    measurement: Option<f64>,
+    had_reading: bool,
+) -> f64 {
+    let scale = settings.input.pid_scale();
+    let setpoint = settings.setpoint / scale;
+    // A `match` on a pair handles all four combinations explicitly.
+    match (settings.auto, measurement.map(|value| value / scale)) {
+        // Manual: the hand-set value goes out unchanged, and the
+        // controller follows along for a bumpless return to auto.
+        (false, Some(value)) => {
+            controller.track(setpoint, value, settings.manual_output);
+            settings.manual_output
+        }
+        (false, None) => settings.manual_output,
+        (true, Some(value)) => {
+            // Coming back from a failure: do not differentiate across the
+            // gap or reuse an integral from before it.
+            if !had_reading {
+                controller.reset();
+            }
+            controller.update(setpoint, value, DT)
+        }
+        (true, None) => SAFE_OUTPUT,
+    }
+}
+
 /// The line under the plot: live numbers, or why the output is what it is.
 pub fn status_text(settings: &Settings, latest: &Sample, output_error: Option<String>) -> String {
     let unit = settings.input.unit();
+    let prec = settings.input.decimals();
     let output = latest.output * 100.0;
     let is_cascade = matches!(settings.input, Input::Cascade { .. });
     // In cascade both readings are needed; say which one is missing.
@@ -276,10 +324,10 @@ pub fn status_text(settings: &Settings, latest: &Sample, output_error: Option<St
         (false, Some(_)) if !is_cascade => format!("MANUAL  output {output:.0} %  (no reading)"),
         (false, Some(what)) => format!("MANUAL  output {output:.0} %  (no {what} reading)"),
         (false, None) => format!(
-            "MANUAL  {:.1} {unit}  output {output:.0} %",
+            "MANUAL  {:.prec$} {unit}  output {output:.0} %",
             latest.measured
         ),
-        (true, None) => format!("{:.1} {unit}  output {output:.0} %", latest.measured),
+        (true, None) => format!("{:.prec$} {unit}  output {output:.0} %", latest.measured),
     };
     if is_cascade && !latest.flow.is_nan() {
         text.push_str(&format!(
@@ -340,5 +388,195 @@ mod tests {
         };
         let text = status_text(&cascade, &sample, None);
         assert!(text.starts_with("flow: no reading, output off"), "{text}");
+    }
+
+    fn flow_settings(auto: bool, setpoint: f64, gains: Gains, mode: Mode) -> Settings {
+        Settings {
+            mode,
+            gains,
+            options: Options::default(),
+            out_min: 0.0,
+            out_max: 1.0,
+            setpoint,
+            auto,
+            manual_output: 0.4,
+            pump_b: PUMP_B_MIN,
+            input: Input::Sensor {
+                sensor: SensorId::Flow,
+                signal: FLOW_RATE,
+            },
+            output: Output::SimulationOnly,
+            inner: InnerTuning::default(),
+        }
+    }
+
+    /// The program's starting gains (main.rs `starting_settings`).
+    const START: Gains = Gains {
+        kp: 0.15,
+        ki: 0.03,
+        kd: 0.05,
+    };
+
+    /// A small pump on the flow sensor: 2500 ml/min at full power, nothing
+    /// below `PUMP_START` (dead zone), and the sensor's 0.5 s lag.
+    fn pump_ml_per_min(output: f64) -> f64 {
+        if output < PUMP_START {
+            0.0
+        } else {
+            2500.0 * (output - PUMP_START) / (1.0 - PUMP_START)
+        }
+    }
+
+    #[test]
+    fn flow_mode_reaches_a_setpoint_in_ml_per_minute() {
+        for target in [800.0, 1500.0, 2200.0] {
+            let settings = flow_settings(true, target, START, Mode::Pid);
+            let mut pid = Pid::new(settings.mode, settings.gains, 0.0, 1.0);
+            let mut flow = 0.0;
+            for _ in 0..(120.0 / DT) as usize {
+                let output = single_loop_step(&mut pid, &settings, Some(flow), true);
+                flow += (pump_ml_per_min(output) - flow) * DT / (SIM_FLOW_LAG_S + DT);
+            }
+            assert!((flow - target).abs() < 15.0, "{target}: {flow}");
+        }
+    }
+
+    #[test]
+    fn flow_gains_are_per_litre_per_minute() {
+        // P only, Kp 0.2, 1000 ml/min short: 1 l/min × 0.2 = 20 % pump.
+        // Without the scale the PID would see 1000 and saturate at 100 %.
+        let gains = Gains {
+            kp: 0.2,
+            ki: 0.0,
+            kd: 0.0,
+        };
+        let settings = flow_settings(true, 1500.0, gains, Mode::P);
+        let mut pid = Pid::new(Mode::P, gains, 0.0, 1.0);
+        let output = single_loop_step(&mut pid, &settings, Some(500.0), true);
+        assert!((output - 0.2).abs() < 1e-9, "{output}");
+    }
+
+    #[test]
+    fn flow_mode_manual_to_auto_is_bumpless() {
+        let manual = flow_settings(false, 1500.0, START, Mode::Pid);
+        let mut pid = Pid::new(Mode::Pid, START, 0.0, 1.0);
+        for _ in 0..10 {
+            single_loop_step(&mut pid, &manual, Some(1200.0), true);
+        }
+        let auto = Settings {
+            auto: true,
+            ..manual
+        };
+        let output = single_loop_step(&mut pid, &auto, Some(1200.0), true);
+        assert!((output - 0.4).abs() < 0.02, "jumped to {output}");
+    }
+
+    #[test]
+    fn switching_inputs_keeps_the_setpoint_at_the_same_place() {
+        let flow = Input::Sensor {
+            sensor: SensorId::Flow,
+            signal: FLOW_RATE,
+        };
+        let level = Input::Sensor {
+            sensor: SensorId::Ultrasonic,
+            signal: ULTRASONIC_LEVEL,
+        };
+        assert_eq!(carry_setpoint(20.0, Input::SimulatedTank, flow), 1250.0);
+        assert_eq!(carry_setpoint(2500.0, flow, level), 40.0);
+        assert_eq!(carry_setpoint(1234.0, flow, Input::SimulatedTank), 19.7);
+        // Same unit and range: unchanged.
+        assert_eq!(carry_setpoint(20.0, Input::SimulatedTank, level), 20.0);
+    }
+
+    #[test]
+    fn flow_status_shows_whole_millilitres() {
+        let settings = flow_settings(true, 1500.0, START, Mode::Pid);
+        let sample = Sample {
+            setpoint: 1500.0,
+            measured: 1499.6,
+            output: 0.5,
+            flow: f64::NAN,
+            flow_setpoint: f64::NAN,
+        };
+        let text = status_text(&settings, &sample, None);
+        assert!(text.starts_with("1500 ml/min  output 50 %"), "{text}");
+    }
+
+    #[test]
+    fn default_output_minimum_still_reaches_the_setpoints() {
+        let options = Options::default();
+        // Simulated tank, single loop, pump B at its default.
+        let mut tank = WaterTank::with_dead_zone(PUMP_START);
+        tank.set_disturbance(PUMP_B_MIN);
+        let mut pid = Pid::new(Mode::Pid, START, OUTPUT_MIN, 1.0);
+        pid.set_options(options);
+        let mut lowest_output: f64 = 1.0;
+        for _ in 0..(120.0 / DT) as usize {
+            let output = pid.update(20.0, tank.measure(), DT);
+            lowest_output = lowest_output.min(output);
+            tank.step(output, DT);
+        }
+        assert!(
+            (tank.measure() - 20.0).abs() < 0.3,
+            "tank {}",
+            tank.measure()
+        );
+        assert!(lowest_output >= OUTPUT_MIN, "went down to {lowest_output}");
+
+        // Simulated cascade, the program's starting state.
+        let mut tank = WaterTank::with_dead_zone(PUMP_START);
+        tank.set_disturbance(PUMP_B_MIN);
+        let mut cascade = Cascade::new(Mode::Pid, START, InnerTuning::default());
+        cascade.configure(
+            Mode::Pid,
+            START,
+            options,
+            InnerTuning::default(),
+            OUTPUT_MIN,
+            1.0,
+        );
+        let mut flow = 0.0;
+        for _ in 0..(180.0 / DT) as usize {
+            let step = cascade.update(20.0, tank.measure(), flow, DT);
+            assert!(step.output >= OUTPUT_MIN);
+            tank.step(step.output, DT);
+            flow += (tank.inflow_lpm() - flow) * DT / (SIM_FLOW_LAG_S + DT);
+        }
+        assert!(
+            (tank.measure() - 20.0).abs() < 0.3,
+            "cascade {}",
+            tank.measure()
+        );
+
+        // Flow rate, on the pump with its dead zone.
+        for target in [1200.0, 2200.0] {
+            let settings = Settings {
+                out_min: OUTPUT_MIN,
+                ..flow_settings(true, target, START, Mode::Pid)
+            };
+            let mut pid = Pid::new(settings.mode, settings.gains, OUTPUT_MIN, 1.0);
+            let mut flow = 0.0;
+            for _ in 0..(120.0 / DT) as usize {
+                let output = single_loop_step(&mut pid, &settings, Some(flow), true);
+                flow += (pump_ml_per_min(output) - flow) * DT / (SIM_FLOW_LAG_S + DT);
+            }
+            assert!((flow - target).abs() < 15.0, "{target}: {flow}");
+        }
+    }
+
+    #[test]
+    fn no_reading_and_manual_still_go_to_zero() {
+        let settings = Settings {
+            out_min: OUTPUT_MIN,
+            ..flow_settings(true, 1500.0, START, Mode::Pid)
+        };
+        let mut pid = Pid::new(Mode::Pid, START, OUTPUT_MIN, 1.0);
+        assert_eq!(single_loop_step(&mut pid, &settings, None, true), 0.0);
+        let manual = Settings {
+            auto: false,
+            manual_output: 0.0,
+            ..settings
+        };
+        assert_eq!(single_loop_step(&mut pid, &manual, Some(800.0), true), 0.0);
     }
 }

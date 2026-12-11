@@ -50,6 +50,10 @@ pub struct WaterTank {
     disturbance: f64,
     /// The pump's flow during the last step, cm^3 per second.
     inflow: f64,
+    /// Below this output the pumps move no water (0 = a perfectly linear
+    /// pump). Small DC pumps stall at low PWM duty; above it the flow
+    /// rises linearly to full at 100 %. Applies to both pumps.
+    dead_zone: f64,
 }
 
 impl WaterTank {
@@ -61,7 +65,23 @@ impl WaterTank {
             drain_coeff: 20.0,
             disturbance: 0.0,
             inflow: 0.0,
+            dead_zone: 0.0,
         }
+    }
+
+    /// The same tank with pumps that stall below `dead_zone` (0..1), like
+    /// the rig's pumps on their 7 V supply.
+    pub fn with_dead_zone(dead_zone: f64) -> Self {
+        WaterTank {
+            dead_zone: dead_zone.clamp(0.0, 0.95),
+            ..WaterTank::new()
+        }
+    }
+
+    /// The fraction of full flow a pump gives at this PWM setting.
+    fn pump_fraction(&self, control: f64) -> f64 {
+        let control = control.clamp(0.0, 1.0);
+        ((control - self.dead_zone) / (1.0 - self.dead_zone)).max(0.0)
     }
 }
 
@@ -77,7 +97,7 @@ impl Default for WaterTank {
 // This block is what makes WaterTank usable wherever a Plant is expected.
 impl Plant for WaterTank {
     fn step(&mut self, control: f64, dt: f64) {
-        let inflow = control.clamp(0.0, 1.0) * self.pump_max_flow;
+        let inflow = self.pump_fraction(control) * self.pump_max_flow;
         self.inflow = inflow;
 
         // Torricelli's law: outflow grows with the square root of the
@@ -88,7 +108,7 @@ impl Plant for WaterTank {
         // The drain pump can only remove water that is there; at an empty
         // tank it just runs dry.
         let pumped_out = if self.level_cm > 0.0 {
-            self.disturbance * self.pump_max_flow * 0.5
+            self.pump_fraction(self.disturbance) * self.pump_max_flow * 0.5
         } else {
             0.0
         };
@@ -146,5 +166,21 @@ mod tests {
             tank.measure()
         };
         assert!(run(0.5) < run(0.0));
+    }
+
+    #[test]
+    fn pumps_stall_in_the_dead_zone() {
+        let run = |control: f64, disturbance: f64| {
+            let mut tank = WaterTank::with_dead_zone(0.5);
+            tank.set_disturbance(disturbance);
+            tank.step(control, 1.0);
+            (tank.measure(), tank.inflow_lpm())
+        };
+        assert_eq!(run(0.5, 0.0), (0.0, 0.0)); // at the edge: nothing yet
+        let (_, half) = run(0.75, 0.0);
+        let (_, full) = run(1.0, 0.0);
+        assert!((half * 2.0 - full).abs() < 1e-9 && full > 0.0);
+        // Pump B at its dead-zone edge drains nothing either.
+        assert_eq!(run(1.0, 0.5).0, run(1.0, 0.0).0);
     }
 }

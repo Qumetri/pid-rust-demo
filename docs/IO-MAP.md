@@ -59,7 +59,7 @@ it must correct.
 | DHT-22 | input | Monitoring only (slow, some reads fail). Enclosure temperature; could later switch the fan | driver (overlay in config.txt) |
 | GY-521 (MPU6050) | input | Monitoring only until its role is decided: pump vibration, rig tilt | driver (I2C on) |
 | Pump A on VMA409 channel A | output | **Controller output**: fills the tank | driver (PWM on) |
-| Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, 30–100 % by hand or random every 10 s, to show load rejection | driver (PWM on) |
+| Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, 50–100 % by hand or random every 10 s, to show load rejection | driver (PWM on) |
 | MCP4725 DAC | output | **Controller output** for external use: 0–3.3 V analogue | driver (I2C on) |
 | E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it and show it | planned |
 | 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | input | Settings changes page; Kp/Ki/Kd open that gain for the keypad; Reset cancels typing or restores the starting tuning | driver (`src/buttons.rs`, `src/bin/ui/panel.rs`), untested on the real buttons |
@@ -247,8 +247,12 @@ IN3, IN4 and ENB can stay unconnected until pump B is added: without a PWM on EN
 
 **Before powering the pumps:**
 
-1. **Supply voltage.** The L298N loses about 2 V, so a 12 V supply gives about 10 V at the pump. Keep the **5V_EN**
-   jumper on for 7–12 V and remove it above 12 V. With only a 5 V supply the pumps get about 3 V and the board's
+1. **Supply voltage.** The L298N loses about 2 V. **The rig's pump supply is 7 V and cannot go higher**, so the pumps
+   get about 5 V at 100 % and start only at about 50 % duty (the software's defaults, see §5). 7 V is also the bottom
+   of the 5V_EN range: with the jumper on, the board's 78M05 makes its own 5 V from VMS and needs about 7 V to do it.
+   Measure VMS with both pumps running; if it sags below 7 V, remove **5V_EN** and feed 5 V into the board's 5V screw
+   (from the Pi's 5 V pin 2 or 4, or the HDR-60-5), so the driver's logic no longer depends on the pump supply. For a
+   12 V supply the rule would be: 5V_EN on for 7–12 V, off above 12 V. With only a 5 V supply the pumps get about 3 V and the board's
    regulator stops working: remove 5V_EN and feed 5 V into the 5V terminal too, or better, use a logic-level MOSFET
    per pump instead (see `PROJECT-NOTES.md` §12).
 2. **Pull-up check.** Some boards have a green jumper strip that pulls the inputs up to 5 V. With the board powered,
@@ -263,7 +267,8 @@ IN3, IN4 and ENB can stay unconnected until pump B is added: without a PWM on EN
 **Testing pump A by hand:** Control page → *Output to* **Pump A** → **Manual** → drag the **Output** slider (or tap
 its value and type it on the keypad, `#` sets). It works with no sensor connected. Start without the pump: the DC
 voltage across the MOTOR A screws should follow the slider, and stay at 0 V at 0 % and while the Pi reboots. Then
-connect the pump and find where it starts turning (often 30–50 %); that goes into *Output minimum* on the Tuning page.
+connect the pump and find where it starts turning (often 30–50 %); that goes into *Output minimum* on the Tuning page
+(50 % by default since 11 December 2026: an estimate for the 7 V supply).
 The output starts at 0 %, drops to 0 % when another output is chosen, and stops when the program ends.
 
 On the Sensors page, tap the **Pump A** or **Pump B** card to light these pins on the pin map.
@@ -330,7 +335,13 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 
 - **Controller input** (Control page, or Sensors page): Simulated tank, Ultrasonic level, Flow rate, **Cascade,
   simulated** or **Cascade: level + flow**. The setpoint slider and the plot take the unit and range of the chosen
-  input. Switching resets the controller so the output does not jump.
+  input. Switching resets the controller so the output does not jump, and the setpoint moves to the same place on the
+  new range (20 of 40 cm becomes 1250 of 2500 ml/min).
+- **Flow rate** (since 11 December 2026): reading and setpoint in **ml/min**, 0–2500, whole millilitres (the Sensors
+  page shows "Flow … ml/min" too). The PID still works in l/min, so its gains mean the same as the inner loop's: Kp 0.15
+  is 15 % pump per l/min short (`Input::pid_scale`). With the starting gains a simulated 2500 ml/min pump with a 50 %
+  dead zone settles within 15 ml/min of 800, 1500 and 2200 ml/min (`control.rs` tests). The WPSE470 may not turn below
+  about 1000 ml/min, so lower setpoints may read 0. The cascade keeps l/min.
 - **Cascade** (`src/cascade.rs`): the level loop (the Tuning page's mode and gains) sets a flow setpoint, 0 to *Max
   flow*; an inner PI loop (*Kp flow*, *Ki flow*, shown on the Tuning page only in cascade) sets pump A to deliver that
   flow. The plot adds the measured flow as a green line; the status line shows "flow X of Y l/min". The real cascade
@@ -338,10 +349,10 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
   names the missing one. If the pump is at its limit and still short of the flow setpoint, the level loop's integral is
   held (anti-windup across both loops).
 - **Output to** (Control page): Simulation only (nothing real moves), Pump A or DAC. The simulated tank always runs
-  too. When Pump A is selected, Pump B follows the Pump B slider: 30–100 % (a small pump stalls below about 30 %,
-  so 30 % is also the default), or with **Random** on, a new whole-percent value every 10 s, at least 10 points from the
+  too. When Pump A is selected, Pump B follows the Pump B slider: 50–100 % (on the 7 V supply a pump stalls below
+  about 50 %, so 50 %, standing still, is also the default), or with **Random** on, a new whole-percent value every 10 s, at least 10 points from the
   last; the slider follows it and is locked until Random is turned off.
-  In the simulated cascade, pump B above about 50 % drains more than the default Max flow (10 l/min, Tuning page) can
+  In the simulated cascade, pump B above about 75 % drains more than the default Max flow (10 l/min, Tuning page) can
   replace, so the level sags until pump B eases off: raise Max flow to about 18 l/min to cover the whole range.
 - **Auto/manual** (Control page): in manual the Output slider sets the output by hand. The controller tracks it,
   so going back to auto continues from the same output (bumpless). In P and PD modes there is no integral to absorb
@@ -349,7 +360,12 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Lost reading**: in auto, if the input has no fresh value (ultrasonic 0.5 s, flow 2 s), the output goes to 0 % and
   the status line says why. The plot shows a gap.
 - **Tuning page**: P/PI/PD/PID, gains, normal or inverted action, anti-windup on/off, derivative filter (0–2 s) and
-  output limits. Raise *Output minimum* to just below the point where a pump starts turning (often 20–40 % duty).
+  output limits. *Output minimum* starts at **50 %** (since 11 December 2026), where the pumps
+  begin to turn on the 7 V supply (about 2.5 V average): an **estimate**, `PUMP_START` in `control.rs`. In Auto the PID
+  then never winds up through a band that moves no water, and at the minimum the pump stands still. It applies in Auto
+  only: Manual and the safe "no reading" output still go to 0 %. Measure where pump A really starts (Manual, raise
+  Output) and set the minimum just below it; lower it for the DAC. The Reset button restores 50 %. The simulated
+  tank's pumps stall below 50 % too, so the simulator behaves like the rig.
 - **Safety**: outputs start at 0 % and return to 0 % when deselected. If the program ends, crashes or is killed,
   the service runs `ui --safe-outputs`. A panic in any thread switches the outputs off and restarts the program. The
   MCP4725's power-up value is stored as 0 V the first time it is found (the factory default is half scale). The e-stop

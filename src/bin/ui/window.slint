@@ -368,6 +368,8 @@ export component MainWindow inherits Window {
     // the plot follow them.
     in property <string> pv-unit: "cm";
     in property <float> pv-max: 40;
+    // Decimals of the reading and setpoint: 1 for cm, 0 for ml/min.
+    in property <int> pv-decimals: 1;
     // Sensors page: the header picture and its filter buttons.
     in property <[PinRow]> pin-rows;
     in property <[DeviceChip]> device-chips;
@@ -385,10 +387,12 @@ export component MainWindow inherits Window {
     // In manual: the output set by hand. In auto: Rust keeps it equal
     // to the live output, so switching to manual starts from there.
     in-out property <float> manual-output;
-    // Pump B drains the tank (the disturbance), set by hand: 30–100 %,
-    // since a small pump stalls below about 30 %. With the randomizer on,
-    // Rust picks a new value every 10 s and the slider follows it.
-    in-out property <float> pump-b: 0.3;
+    // Pump B drains the tank (the disturbance), set by hand: 50–100 %,
+    // since the pumps on their 7 V supply stall below about 50 %
+    // (control.rs PUMP_START; Rust sets the start value). With the
+    // randomizer on, Rust picks a new value every 10 s and the slider
+    // follows it.
+    in-out property <float> pump-b: 0.5;
     in-out property <bool> pump-b-random;
     callback pump-b-random-changed();
     in-out property <int> input-index: 0;
@@ -401,7 +405,7 @@ export component MainWindow inherits Window {
     in-out property <bool> inverted;
     in-out property <bool> anti-windup: true;
     in-out property <float> d-filter;
-    in-out property <float> out-min: 0;
+    in-out property <float> out-min: 0.5;
     in-out property <float> out-max: 1;
     // The cascade's inner (flow) loop; its section on the Tuning page is
     // shown only while `cascade` (a cascade input) is true.
@@ -498,7 +502,7 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 spacing: 6px;
                 Text {
-                    text: root.pv-valid ? root.pv-value.to-fixed(1) : "—";
+                    text: root.pv-valid ? root.pv-value.to-fixed(root.pv-decimals) : "—";
                     font-size: Theme.t-hero;
                     font-weight: 600;
                     color: Theme.ink;
@@ -520,7 +524,7 @@ export component MainWindow inherits Window {
                     padding-bottom: 6px;
                     Stat {
                         label: "Setpoint";
-                        value: root.setpoint.to-fixed(1);
+                        value: root.setpoint.to-fixed(root.pv-decimals);
                     }
                     Stat {
                         label: root.auto ? "Output" : "Output, hand";
@@ -662,7 +666,7 @@ export component MainWindow inherits Window {
                 label: "Setpoint";
                 note: root.pv-unit;
                 maximum: root.pv-max;
-                decimals: 1;
+                decimals: root.pv-decimals;
                 value <=> root.setpoint;
                 changed => { root.settings-changed(); }
             }
@@ -687,7 +691,7 @@ export component MainWindow inherits Window {
                     label: "Pump B";
                     note: root.pump-b-random ? "random, 10 s" : "by hand";
                     enabled: !root.pump-b-random;
-                    minimum: 0.3;
+                    minimum: 0.5;   // control.rs PUMP_B_MIN
                     decimals: 0;
                     scale: 100;
                     suffix: " %";

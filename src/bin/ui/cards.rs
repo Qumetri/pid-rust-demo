@@ -276,10 +276,10 @@ mod tests {
     #[test]
     fn counts_have_no_decimals_and_no_trailing_space() {
         let flow = &SENSORS[sensors::SensorId::Flow as usize];
-        let text = format_reading(flow, &[1.234, 0.5, 225.0, 7.5, 0.31]);
+        let text = format_reading(flow, &[1234.4, 0.5, 225.0, 7.5, 0.31]);
         assert_eq!(
             text,
-            "Flow 1.2 l/min\nTotal 0.50 l\nPulses 225\nPulse rate 7.5 Hz\nLast pulse 0.3 s ago"
+            "Flow 1234 ml/min\nTotal 0.50 l\nPulses 225\nPulse rate 7.5 Hz\nLast pulse 0.3 s ago"
         );
     }
 }

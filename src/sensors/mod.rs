@@ -111,14 +111,16 @@ pub const SENSORS: [SensorInfo; 4] = [
         name: "Flow sensor WPSE470",
         wiring: "Signal GPIO17 (pin 11) via divider, VCC 5 V",
         signals: &[
-            // The inner loop of the planned cascade demo, or a loop of
-            // its own: hold a flow rate with the pump.
+            // The inner loop of the cascade (which converts it back to
+            // l/min), or a loop of its own: hold a flow rate with the pump.
+            // In ml/min, so the setpoint reads in whole millilitres; the
+            // top of 2500 ml/min suits the rig's small pumps.
             Signal {
                 name: "Flow",
                 label: "Flow rate",
-                unit: "l/min",
-                decimals: 1,
-                max: 10.0,
+                unit: "ml/min",
+                decimals: 0,
+                max: 2500.0,
                 controllable: true,
             },
             // For calibration: let 1 litre through and compare.
@@ -434,7 +436,7 @@ pub enum Input {
 
 /// Index of "Level" in the ultrasonic sensor's signals.
 pub const ULTRASONIC_LEVEL: usize = 1;
-/// Index of "Flow" in the flow sensor's signals.
+/// Index of "Flow" in the flow sensor's signals (ml/min).
 pub const FLOW_RATE: usize = 0;
 
 impl Input {
@@ -456,6 +458,30 @@ impl Input {
             // The cascade's setpoint is the level.
             Input::SimulatedTank | Input::Cascade { .. } => "cm",
             Input::Sensor { sensor, signal } => SENSORS[*sensor as usize].signals[*signal].unit,
+        }
+    }
+
+    /// Decimals for the reading and the setpoint: whole ml/min for the
+    /// flow rate, tenths of a centimetre for a level.
+    pub fn decimals(&self) -> usize {
+        match self {
+            Input::SimulatedTank | Input::Cascade { .. } => 1,
+            Input::Sensor { sensor, signal } => SENSORS[*sensor as usize].signals[*signal].decimals,
+        }
+    }
+
+    /// The PID works on the measurement and setpoint divided by this.
+    /// The flow rate is shown in ml/min but controlled in l/min, so its
+    /// gains mean the same as the cascade's inner (flow) loop and fit the
+    /// Tuning page's 0–1 sliders: Kp 0.15 is 15 % pump per l/min of error.
+    /// In ml/min the same tuning would need a Kp of 0.00015.
+    pub fn pid_scale(&self) -> f64 {
+        match self {
+            Input::Sensor {
+                sensor: SensorId::Flow,
+                signal: FLOW_RATE,
+            } => flow::ML_PER_LITRE,
+            _ => 1.0,
         }
     }
 
@@ -517,6 +543,23 @@ pub fn inputs() -> Vec<Input> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flow_rate_input_is_in_ml_per_minute_and_controlled_in_litres() {
+        let flow = Input::Sensor {
+            sensor: SensorId::Flow,
+            signal: FLOW_RATE,
+        };
+        assert_eq!(
+            (flow.unit(), flow.max(), flow.decimals()),
+            ("ml/min", 2500.0, 0)
+        );
+        assert_eq!(flow.pid_scale(), 1000.0);
+        // Everything else is controlled in its own unit.
+        assert_eq!(Input::SimulatedTank.pid_scale(), 1.0);
+        assert_eq!(Input::Cascade { simulated: false }.pid_scale(), 1.0);
+        assert_eq!(Input::Cascade { simulated: true }.decimals(), 1);
+    }
 
     #[test]
     fn sensor_ids_match_their_position() {

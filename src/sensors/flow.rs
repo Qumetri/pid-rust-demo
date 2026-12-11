@@ -3,6 +3,8 @@
 //! Water spins a small turbine with a magnet; a Hall sensor gives one pulse
 //! per turn. The pulse rate is proportional to the flow:
 //!     flow (l/min) = pulses per second * 60 / PULSES_PER_LITRE
+//! The "Flow" signal reports it in ml/min (l/min × 1000), the unit of the
+//! flow-rate setpoint on the Control page.
 //!
 //! Counting: we ask the kernel for an event on every rising edge. Each
 //! event carries a sequence number that counts *every* edge the kernel saw,
@@ -35,6 +37,9 @@ pub const FLOW_LINE: &str = "GPIO17";
 /// measuring jug and read "Pulses" on the Sensors page: that count is the
 /// real value. Below about 1 l/min the turbine may not turn at all.
 pub const PULSES_PER_LITRE: f64 = 300.0;
+
+/// Millilitres in a litre: the flow signal is in ml/min.
+pub const ML_PER_LITRE: f64 = 1000.0;
 
 /// Pulse count and elapsed time to flow in l/min.
 pub fn pulses_to_flow_lpm(pulses: u32, seconds: f64) -> f64 {
@@ -116,7 +121,7 @@ impl Driver for Flow {
         // Once the sensor has shown it is there, no pulses is a valid
         // reading (no flow), not an error.
         Ok(vec![
-            pulses_to_flow_lpm(pulses, seconds),
+            pulses_to_flow_lpm(pulses, seconds) * ML_PER_LITRE,
             self.total_pulses as f64 / PULSES_PER_LITRE,
             self.total_pulses as f64,
             if seconds > 0.0 { pulses as f64 / seconds } else { 0.0 },
@@ -152,5 +157,7 @@ mod tests {
         assert!((pulses_to_flow_lpm(10, 2.0) - 1.0).abs() < 1e-9);
         assert_eq!(pulses_to_flow_lpm(0, 0.5), 0.0);
         assert_eq!(pulses_to_flow_lpm(10, 0.0), 0.0);
+        // The Flow signal's top, 2500 ml/min, is 12.5 pulses per second.
+        assert!((pulses_to_flow_lpm(25, 2.0) * ML_PER_LITRE - 2500.0).abs() < 1e-9);
     }
 }

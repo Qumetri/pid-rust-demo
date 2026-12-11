@@ -114,6 +114,9 @@ mod tests {
             previous = value;
         }
         // Both ends of the range come up.
-        assert!(lowest <= 0.31 && highest >= 0.99, "{lowest}..{highest}");
+        assert!(
+            lowest <= PUMP_B_MIN + 0.01 && highest >= 0.99,
+            "{lowest}..{highest}"
+        );
     }
 }

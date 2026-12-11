@@ -59,7 +59,8 @@ mod stats_page;
 
 use cards::{buttons_row, detected_row, keypad_row, output_rows, sensor_rows, update_rows};
 use control::{
-    run_control_loop, status_text, Sample, Settings, Shared, SharedState, HISTORY_LEN, PUMP_B_MIN,
+    carry_setpoint, run_control_loop, status_text, Sample, Settings, Shared, SharedState,
+    HISTORY_LEN, OUTPUT_MIN, PUMP_B_MIN,
 };
 use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
 use pid_rust_demo::cascade::InnerTuning;
@@ -199,7 +200,7 @@ fn starting_settings(input: Input, output: Output) -> Settings {
             kd: 0.05,
         },
         options: Options::default(),
-        out_min: 0.0,
+        out_min: OUTPUT_MIN,
         out_max: 1.0,
         setpoint: 20.0,
         auto: true,
@@ -226,6 +227,8 @@ fn show_starting_values(
     window.set_kd(initial.gains.kd as f32);
     window.set_setpoint(initial.setpoint as f32);
     window.set_pump_b(initial.pump_b as f32);
+    window.set_out_min(initial.out_min as f32);
+    window.set_out_max(initial.out_max as f32);
     window.set_inner_kp(initial.inner.kp as f32);
     window.set_inner_ki(initial.inner.ki as f32);
     window.set_max_flow(initial.inner.max_flow as f32);
@@ -242,6 +245,7 @@ fn show_starting_values(
     // setpoint's unit and range, and the cascade section on Tuning.
     window.set_pv_unit(initial.input.unit().into());
     window.set_pv_max(initial.input.max() as f32);
+    window.set_pv_decimals(initial.input.decimals() as i32);
     window.set_cascade(matches!(initial.input, Input::Cascade { .. }));
     window.set_input_simulated(initial.input.is_simulated());
     let names: Vec<SharedString> = output_choices.iter().map(|o| o.label().into()).collect();
@@ -404,12 +408,15 @@ fn connect_settings(
         window.set_input_simulated(input.is_simulated());
 
         // A different input can have another unit and range: rescale the
-        // setpoint slider and keep the setpoint inside it.
+        // setpoint slider, and carry the setpoint over at the same place
+        // on it (20 of 40 cm becomes 1250 of 2500 ml/min).
         let previous_input = shared.lock().unwrap().settings.input;
         if input != previous_input {
             window.set_pv_unit(input.unit().into());
             window.set_pv_max(input.max() as f32);
-            window.set_setpoint(window.get_setpoint().min(input.max() as f32));
+            window.set_pv_decimals(input.decimals() as i32);
+            let setpoint = carry_setpoint(window.get_setpoint() as f64, previous_input, input);
+            window.set_setpoint(setpoint as f32);
             // The Tuning page shows the inner loop's settings only then.
             window.set_cascade(matches!(input, Input::Cascade { .. }));
         }

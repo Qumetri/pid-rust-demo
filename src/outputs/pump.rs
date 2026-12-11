@@ -10,9 +10,11 @@
 //! - Remove the ENA/ENB jumpers on the board, or PWM has no effect.
 //! - The L298N reads 3.3 V as high, so no level shifter is needed.
 //! - Connect the board's GND to the Pi's GND.
-//! - The L298N loses about 2 V, so a 12 V supply gives the pump about 10 V.
-//! - Small DC pumps usually do not start below 20–40 % duty: raise
-//!   "Output min" on the Tuning page to just below that point.
+//! - The L298N loses about 2 V. The rig's pump supply is 7 V (it cannot go
+//!   higher), so a pump gets about 5 V at 100 % duty.
+//! - At that voltage a small DC pump starts only at about 50 % duty, so
+//!   "Output min" on the Tuning page and pump B's slider start there
+//!   (control.rs `PUMP_START`, an estimate): measure the real point.
 
 use super::Actuator;
 use crate::hw::pwm::{self, PwmChannel};

@@ -196,7 +196,8 @@ pub fn press(window: &MainWindow, editor: &SharedEditor, key: char) -> bool {
             minimum: 0.0,
             maximum: window.get_pv_max() as f64,
             scale: 1.0,
-            buffer: Buffer::new(1),
+            // Whole ml/min for the flow rate, tenths of a cm for a level.
+            buffer: Buffer::new(window.get_pv_decimals().max(0) as usize),
         });
     }
     let field = editor.field.as_mut().expect("set above");

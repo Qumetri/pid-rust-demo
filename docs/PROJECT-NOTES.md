@@ -397,7 +397,11 @@ The VMA409 does not make power. It switches a **separate pump supply**. The Pi s
 | MOTOR A / MOTOR B | Pump A (fills the tank, controller output) / pump B (drains it, disturbance). Swap a pump's leads if its flow is weak |
 
 Cautions:
-- **The L298N drops about 2 V.** A 12 V supply gives about 10 V at the pump, which is fine. With a 5 V supply (the
+- **The L298N drops about 2 V.** A 12 V supply gives about 10 V at the pump, which is fine. **The rig's pump supply
+  is 7 V and cannot go higher (owner, 11 December 2026):** the pumps get about 5 V at full duty and start only at about
+  50 % (the software's `PUMP_START`, an estimate); and 7 V is the bottom of the 5V_EN range, so measure VMS with the
+  pumps running and, if it sags below 7 V, remove 5V_EN and feed 5 V into the 5V screw. A logic-level MOSFET per pump
+  would give the pumps nearly the full 7 V. With a 5 V supply (the
   HDR-60-5 is the only supply on the parts list), the pump gets about 3 V, and the board's 78M05 regulator stops
   working below about 7 V: remove the 5V_EN jumper and feed 5 V into the board's 5V terminal too. For 5 V pumps, a
   logic-level MOSFET per pump on the low side, with a diode across each pump, works much better.
@@ -429,7 +433,7 @@ written.
 
 ### Demo plan
 
-1. **Level control:** ultrasonic level → PID → pump A, pump B drains at the Pump B slider's rate (30–100 %, or Random every 10 s). This is already
+1. **Level control:** ultrasonic level → PID → pump A, pump B drains at the Pump B slider's rate (50–100 %, or Random every 10 s). This is already
    in the code. Main demo.
 2. **Flow control:** flow → PID → pump A. Fast; good for showing P, I and D. Already in the code.
 3. **Cascade:** level loop sets the flow setpoint, a flow loop drives pump A. Written on 9 December (see below);
@@ -468,8 +472,9 @@ level setpoint -> [outer PID: level] -> flow setpoint (0..Max flow) -> [inner PI
   section at the bottom of the Tuning page that appears only in cascade. No D: the flow reading is noisy. The output
   limits limit the pump. Reset restores these too.
 - **Why it helps on the rig:** the inner loop absorbs what makes a pump's flow per percent uncertain (dead zone below
-  30–50 %, supply voltage sag, air in the line, head). In the simulator the pump is perfectly linear, so the cascade
-  looks about the same as the single loop there; the difference shows with real pumps.
+  30–50 %, supply voltage sag, air in the line, head). Since 11 December 2026 the simulator's pumps stall below 50 %
+  like the rig's (`WaterTank::with_dead_zone`); otherwise they are linear, so the cascade still looks much like the
+  single loop there; the bigger difference shows with real pumps.
 - **Speed:** the real flow sensor updates every 0.5 s, so the inner loop cannot be fast; the defaults were picked to
   stay stable at that rate (the simulated flow reading gets the same 0.5 s lag). Keep the level loop several times
   slower. Tune the inner loop first: Manual off, level setpoint fixed, watch the green flow line follow "flow Y" in the
@@ -505,8 +510,8 @@ are regenerated with `UPDATE_PINOUT=1 cargo test --lib svg`.
 
 ### Still to answer
 
-- Pump voltage and current (label), and the voltage of the supply wired to the VMA409's VMS screw. This decides
-  the 5V_EN jumper and VMA409 or MOSFETs.
+- Pump voltage and current (label). The supply on VMS is 7 V (owner, 11 December 2026; cannot go higher); still to
+  measure: VMS under load (5V_EN on or off), where each pump starts turning (`PUMP_START`), and VMA409 or MOSFETs.
 - Water layout: reservoir plus measured tank, pump A filling, pump B draining?
 - External port: which socket (GX16, M12, RJ45), and whether to build it now.
 
