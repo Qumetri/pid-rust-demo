@@ -345,14 +345,31 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
   simulated** or **Cascade: level + flow**. The setpoint slider and the plot take the unit and range of the chosen
   input. Switching resets the controller so the output does not jump, and the setpoint moves to the same place on the
   new range (20 of 40 cm becomes 250 of 500 ml/min).
-- **Flow rate** (since 11 December 2026): reading, setpoint and plot in **ml/min**, 0–500, whole millilitres (the Sensors
-  page shows "Flow … ml/min" too). The reading is the pulse count over **1 s**, so it lags the pump by about a second.
-  **Calibration: 8300 pulses per litre**, measured on 11 December 2026: pump A at 100 % filled 280 ml in 48 s
-  (350 ml/min) while the sensor gave a steady 48.4 pulses per second. The sellers' 300 per litre read 28 times too
-  high. Pump A then gives about 150 ml/min at 50 %, 210 at 60 %, 250 at 70 %, 280 at 80 %, 290 at 90 % and 345 at 100 %.
-  The PID works in steps of 100 ml/min (`Input::pid_scale`), so Kp 0.15 is 15 % pump per 100 ml/min short. With the
-  starting gains, a simulated pump that follows the measured curve settles within 15 ml/min of 180, 250 and 320 ml/min
-  (`control.rs` tests). The cascade keeps l/min.
+- **Flow rate** (since 11 December 2026): reading, setpoint and plot in **ml/min**, 0–500, whole millilitres.
+  **Calibration: 8300 pulses per litre** (pump A at 100 % filled 280 ml in 48 s at 48.4 pulses per second).
+  - **Reading:** the driver *times* the pulses of the last 0.3 s (the kernel stamps each edge to the microsecond;
+    `PulseRate` in `flow.rs`) and is read 10 times a second. On the rig the reading wobbles by about ±1–2 ml/min and
+    lags about 0.3 s; counting whole pulses per second, as before, moved in 7 ml/min steps and lagged up to 1 s. When
+    the turbine stops the reading falls at once and is 0 after 0.5 s. (The events must be read through gpiocdev's
+    event buffer: one at a time, only one per read came back.)
+  - **Pump curve and feedforward** (`src/pump_curve.rs`, `FlowMap` in `control.rs`): pump A is far from linear (1 %
+    more duty adds 6 ml/min near 50 % but 3 near 75 %), so gains that suited one setpoint did not suit another. The
+    flow loop now asks for a *flow*: the setpoint goes straight through the pump's measured curve to a duty
+    (feedforward), and the PID adds a trim, also as a flow, which the curve turns into duty too. The pump then looks
+    linear to the PID, so **one tuning fits every setpoint**. The PID compares against a setpoint that eases over
+    0.5 s (the reading's delay), so it does not wind up while the reading catches up after a step. It may ask for up to
+    15 % more than the curve's top (a pump weakened since the curve was measured); the top or more is full power.
+  - **Measure pump curve** (Tuning page, Output: Pump A): pump A from Output maximum down to minimum, six steps of 5 s,
+    averaging the last 2 s of each; about 35 s. Saved in `~/.config/pid-ui/pump-curve.txt`, loaded at start-up (the
+    built-in curve is the 11 December sweep). Measure again if the pump or its supply changes.
+  - **Gains:** the PID works in steps of 100 ml/min on both sides, so Kp 0.5 means "asked for 50 ml/min more per
+    100 ml/min short". Choosing Flow rate with no saved gains loads **PI, Kp 0.5, Ki 0.7**; its sliders go to Kp 5,
+    Ki 5, Kd 1 (the level loops keep 1, 0.5, 0.5).
+  - **On the rig, 11 December 2026**, with that one pair: six setpoints from 205 to 280 ml/min, each within 5 ml/min
+    in 0.6–0.7 s, overshoot at most 5 ml/min, then ±1 ml/min. The auto-tune on the same loop took 36 s and chose PI Kp
+    0.81, Ki 0.38, with similar steps. Pump A's top varied between about 290 and 340 ml/min during the day, and once
+    lost 15 % within a second at a fixed duty (air or sputter); the loop brought the flow back within about 2 s.
+    Setpoints of **about 200–300 ml/min** are inside its reach; below about 170 the 50 % minimum already gives more.
 - **Cascade** (`src/cascade.rs`): the level loop (the Tuning page's mode and gains) sets a flow setpoint, 0 to *Max
   flow*; an inner PI loop (*Kp flow*, *Ki flow*, shown on the Tuning page only in cascade) sets pump A to deliver that
   flow. The plot adds the measured flow as a green line; the status line shows "flow X of Y l/min". The real cascade
@@ -368,7 +385,7 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Auto/manual** (Control page): in manual the Output slider sets the output by hand. The controller tracks it,
   so going back to auto continues from the same output (bumpless). In P and PD modes there is no integral to absorb
   the difference, so a small jump remains.
-- **Lost reading**: in auto, if the input has no fresh value (ultrasonic 0.5 s, flow 3 s), the output goes to 0 % and
+- **Lost reading**: in auto, if the input has no fresh value (ultrasonic 0.5 s, flow 1 s), the output goes to 0 % and
   the status line says why. The plot shows a gap.
 - **Tuning page**: P/PI/PD/PID, gains, normal or inverted action, anti-windup on/off, derivative filter (0–2 s) and
   output limits. *Output minimum* starts at **50 %** (since 11 December 2026), where the pumps
@@ -380,14 +397,15 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Auto-tune** (Tuning page, since 11 December 2026; `src/autotune.rs`): in Auto, with any single-loop input (not a
   cascade), **Start auto-tune** runs two steps.
   1. **Relay test.** The output jumps between *Minimum* and *Maximum* each time the value crosses the setpoint (dead
-     band: 15 ml/min for flow, 1 % of the range for a level). After two warm-up swings it averages three steady ones
+     band: 8 ml/min for flow, 1 % of the range for a level). After two warm-up swings it averages three steady ones
      (periods within 30 %) for the ultimate period Tu and gain Ku = 4d / (π √(a² − ε²)), and works out gains for the
      selected mode by Tyreus–Luyben (PI: Kp = Ku/3.2, Ti = 2.2 Tu; PID: Kp = Ku/2.2, Ti = 2.2 Tu, Td = Tu/6.3). In PD
      and PID it also raises the *D filter* to Tu/3, since the flow reading's once-a-second steps otherwise kick the D
      term.
   2. **Check on the graph.** The loop runs with those gains for at least 30 s (or 10 Tu), starting from the relay's
      average output. After the first third it judges the rest: the value must stay within 1.5 × the dead band (half
-     peak to peak), sit on the setpoint (PI, PID), and the output must move less than 20 %. If not, all gains are
+     peak to peak), sit on the setpoint (PI, PID), and the output must move less than 40 % of its range (20 % of duty
+     with limits 50–100 %). For the flow rate the test works in flows, like the loop (pump curve above). If not, all gains are
      multiplied by 0.7 and it checks again, up to three times.
 
   The checked gains then go straight on the page and keep running, and the loop's PID takes over the check's integral,

@@ -18,6 +18,7 @@
 //! No extra crates: the format is simple enough to split by hand.
 
 use pid_rust_demo::pid::{Gains, Mode};
+use pid_rust_demo::pump_curve::PumpCurve;
 use pid_rust_demo::sensors::Input;
 use std::fs;
 use std::path::PathBuf;
@@ -40,6 +41,30 @@ pub fn path() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
     Some(config.join("pid-ui").join("tuning.txt"))
+}
+
+/// Pump A's measured curve, next to the gains: `pump-curve.txt`.
+fn curve_path() -> Option<PathBuf> {
+    Some(path()?.with_file_name("pump-curve.txt"))
+}
+
+/// The measured pump curve, or the built-in one if none was saved (or
+/// the file is broken).
+pub fn load_curve() -> PumpCurve {
+    curve_path()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| PumpCurve::from_text(&text))
+        .unwrap_or_default()
+}
+
+/// Save a measured pump curve; returns the file's path.
+pub fn save_curve(curve: &PumpCurve) -> Result<PathBuf, String> {
+    let path = curve_path().ok_or("no home folder to save in")?;
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    fs::write(&path, curve.to_text()).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
 }
 
 /// The saved mode and gains for `input`, if there are any.

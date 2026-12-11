@@ -65,7 +65,7 @@ for drawing, and only the UI thread touches the screen.
 | Page | What it does |
 |---|---|
 | **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, **pump B** (the disturbance: 50–100 % by hand, or **Random**: a new value every 10 s), and the choice of input (simulated tank, ultrasonic level, flow, or a **cascade**: level loop → flow loop → pump, simulated or real) and output (simulation only, pump A) |
-| **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits, **auto-tune** (a relay test that works out the gains, then checks them on the running loop and softens them if it still swings) and **Save gains** (per input, in `~/.config/pid-ui/tuning.txt`). With a cascade input, also the inner flow loop's gains and the maximum flow |
+| **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits, **auto-tune** (a relay test that works out the gains, then checks them on the running loop and softens them if it still swings) **Save gains** (per input, in `~/.config/pid-ui/tuning.txt`) and **Measure pump curve** (the flow loop turns the flow it wants into a duty with pump A's measured curve, so one tuning fits every setpoint). With a cascade input, also the inner flow loop's gains and the maximum flow |
 | **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet). **Current / Suggested** switches between today's wiring and the suggested plan with an external sensor port |
 | **Stats** | CPU (with a 60 s graph), memory, SD card, Ethernet/Wi-Fi, and power: under-voltage, throttling, core voltage, supply limits. It samples once a second, **only while the page is open** |
 
@@ -141,6 +141,7 @@ Start at the top. Each file builds on the ones before it.
 |---|---|---|
 | `src/pid.rs` | The controller maths | structs, enums, `match`, `Option`, methods, unit tests |
 | `src/cascade.rs` | Two PIDs in a cascade (level → flow → pump) | composing structs, anti-windup across two loops |
+| `src/pump_curve.rs` | Pump A's curve, its inverse, and the sweep that measures it | fixed-size arrays, `Copy` types, `try_into` |
 | `src/autotune.rs` | PID auto-tune: relay test, Ku and Tu, Tyreus–Luyben gains | state machines, slices, `let ... else` |
 | `src/plant.rs` | The simulated tank | traits (interfaces), default methods |
 | `src/lib.rs` | What the library contains | modules, sharing code between programs |

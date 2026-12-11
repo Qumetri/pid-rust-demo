@@ -530,6 +530,17 @@ warning keeps moving until Continue is tapped. Single loops only; the cascade wo
 the outer loop with the relay on the flow setpoint (not done). Ki and Kd now show 3 decimals. To try on the rig:
 input **Flow rate**, output **Pump A**, Auto, setpoint about 250 ml/min, Tuning page → Start auto-tune.
 
+### One tuning for every flow setpoint (11 December 2026)
+
+The flow graph was jumpy and every new setpoint needed re-tuning. Two causes, two fixes (details in IO-MAP §5):
+the reading counted whole pulses per second (7 ml/min steps, up to 1 s old), so it now **times the pulses** of the
+last 0.3 s, ten times a second (±1–2 ml/min, 0.3 s old); and pump A is strongly non-linear, so the flow loop now
+works **through the pump's measured curve with feedforward** (`src/pump_curve.rs`, `FlowMap`), which makes the pump
+look linear to the PID. **Measure pump curve** on the Tuning page re-measures it. One pair, PI Kp 0.5 / Ki 0.7 (now the
+flow rate's starting gains), took six real setpoints from 205 to 280 ml/min to target in 0.6–0.7 s with ≤5 ml/min
+overshoot. Pump A itself drifts (top 290–340 ml/min over the day) and once dropped 15 % in a second; the loop corrects
+that within about 2 s, but it shows on the graph. Not done: the real cascade's inner loop does not use the curve yet.
+
 ### Checklist for the next session on the Pi
 
 1. `git pull --ff-only`, rebuild, restart the UI.

@@ -7,7 +7,9 @@ use pid_rust_demo::estop::EStop;
 use pid_rust_demo::outputs::{Output, OutputBoard, OutputId, Slot, OUTPUTS};
 use pid_rust_demo::pid::{Gains, Mode, Options, Pid};
 use pid_rust_demo::plant::{Plant, WaterTank};
+use pid_rust_demo::pump_curve::{CurveSweep, PumpCurve, SweepStep};
 use pid_rust_demo::sensors::flow::ML_PER_LITRE;
+use crate::saved_tuning;
 use pid_rust_demo::sensors::{
     Input, SensorBoard, SensorId, SensorInfo, FLOW_RATE, SENSORS, ULTRASONIC_LEVEL,
 };
@@ -72,6 +74,95 @@ pub struct Shared {
     pub autotune_request: Option<bool>,
     /// What the auto-tune is doing, for the Tuning page.
     pub autotune: AutotuneStatus,
+    /// Pump A's curve (pump_curve.rs), used by the flow-rate loop. The
+    /// control thread replaces it after a sweep; the UI shows it.
+    pub pump_curve: PumpCurve,
+    /// Set by the UI: Some(true) starts measuring the pump curve,
+    /// Some(false) stops it.
+    pub curve_request: Option<bool>,
+    pub curve_status: CurveStatus,
+}
+
+/// Measuring the pump curve, as the Tuning page shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CurveStatus {
+    Idle,
+    /// At `step` of the sweep's six duties, now at `duty`.
+    Measuring { step: usize, duty: f64 },
+    /// Measured: what to say (the curve, where it was saved).
+    Done(String),
+    Failed(String),
+}
+
+/// Time constant of the flow loop's reference, seconds: how the setpoint
+/// the PID compares against eases towards a new setpoint. About the delay
+/// between a new duty and the reading that shows it (water 0.3 s, the
+/// sensor's timing window 0.15 s on average).
+const FLOW_REFERENCE_S: f64 = 0.5;
+
+/// How much more than the curve's top the flow loop may ask for (FlowMap).
+const FLOW_TOP_MARGIN: f64 = 1.15;
+
+/// The flow-rate loop's view of pump A through its curve (pump_curve.rs).
+///
+/// The PID works in steps of 100 ml/min on both sides: its measurement is
+/// the flow, and its output is the flow it wants *on top of the setpoint*.
+/// The setpoint itself goes straight to the curve (feedforward), so on a
+/// new setpoint the duty jumps at once to about the right place and the
+/// PID only trims what the curve gets wrong. Because the curve turns the
+/// wanted flow into a duty, the pump looks linear to the PID, and the same
+/// gains suit every setpoint.
+///
+/// The PID compares the flow with a *reference* that eases towards the
+/// setpoint over about half a second (FLOW_REFERENCE_S), the time the
+/// reading needs to show a new duty. Otherwise, after each step, the PID
+/// would see the delay as an error, build up its integral although the
+/// feedforward already set the right duty, and push the flow past the
+/// setpoint.
+#[derive(Clone, Copy)]
+struct FlowMap {
+    curve: PumpCurve,
+    scale: f64,
+    out_min: f64,
+    out_max: f64,
+}
+
+impl FlowMap {
+    /// Some for the flow-rate input, the one loop that measures what the
+    /// pump delivers.
+    fn new(settings: &Settings, curve: PumpCurve) -> Option<Self> {
+        let flow_rate = Input::Sensor {
+            sensor: SensorId::Flow,
+            signal: FLOW_RATE,
+        };
+        (settings.input == flow_rate).then_some(FlowMap {
+            curve,
+            scale: settings.input.pid_scale(),
+            out_min: settings.out_min,
+            out_max: settings.out_max,
+        })
+    }
+
+    /// The flow the pump gives at `duty`, in the PID's units.
+    fn flow_of(&self, duty: f64) -> f64 {
+        self.curve.flow_at(duty) / self.scale
+    }
+
+    /// The duty for a flow in the PID's units, within the output limits.
+    fn duty_of(&self, flow: f64) -> f64 {
+        self.curve
+            .duty_for(flow * self.scale)
+            .clamp(self.out_min, self.out_max)
+    }
+
+    /// The flows the PID may ask for, in the PID's units: from what Output
+    /// minimum gives to 15 % more than Output maximum gives. The margin
+    /// lets the PID make up for a pump that has weakened since its curve
+    /// was measured (on the rig it lost 10-15 % within minutes); anything
+    /// at or above the curve's top is full power anyway (`duty_for`).
+    fn range(&self) -> (f64, f64) {
+        (self.flow_of(self.out_min), FLOW_TOP_MARGIN * self.flow_of(self.out_max))
+    }
 }
 
 /// The auto-tune's state, as the Tuning page shows it.
@@ -150,21 +241,21 @@ pub const HISTORY_LEN: usize = (HISTORY_SECONDS / DT) as usize;
 const SAFE_OUTPUT: f64 = 0.0;
 
 /// Time constant of the simulated flow sensor, in seconds. The real one
-/// counts pulses over 1 s, so its reading lags the pump; the simulated
+/// times the pulses of the last 0.3 s, so its reading lags the pump; the simulated
 /// cascade gets the same lag, so gains tuned on it suit the rig better.
-const SIM_FLOW_LAG_S: f64 = 1.0;
+const SIM_FLOW_LAG_S: f64 = 0.3;
 
 /// The relay's dead band for the auto-tune, in the input's own units: it
 /// must be wider than the reading's jitter, or noise flicks the relay.
-/// The flow reading moves in steps of about 7 ml/min (one pulse a second)
-/// and jitters by one or two, so 15 ml/min; a level, 1 % of its range
-/// (0.4 cm), above the ultrasonic sensor's few millimetres of noise.
+/// The flow reading (timed pulses, flow.rs) wobbles by 1-2 ml/min, so
+/// 8 ml/min; a level, 1 % of its range (0.4 cm), above the ultrasonic
+/// sensor's few millimetres of noise.
 fn autotune_band(input: Input) -> f64 {
     match input {
         Input::Sensor {
             sensor: SensorId::Flow,
             signal: FLOW_RATE,
-        } => 15.0,
+        } => 8.0,
         _ => 0.01 * input.max(),
     }
 }
@@ -178,10 +269,17 @@ struct Tuning {
     previous: Gains,
     previous_d_filter_s: f64,
     seconds: f64,
+    /// The flow loop's curve, when tuning the flow rate: the test then
+    /// works in flows, like the loop it tunes.
+    map: Option<FlowMap>,
 }
 
 /// Start an auto-tune, or say why it cannot start.
-fn start_autotune(settings: &Settings, measurement: Option<f64>) -> Result<Tuning, String> {
+fn start_autotune(
+    settings: &Settings,
+    measurement: Option<f64>,
+    map: Option<FlowMap>,
+) -> Result<Tuning, String> {
     if matches!(settings.input, Input::Cascade { .. }) {
         return Err("auto-tune works on one loop: pick an input other than a cascade".into());
     }
@@ -195,14 +293,20 @@ fn start_autotune(settings: &Settings, measurement: Option<f64>) -> Result<Tunin
         return Err("the output limits are too close together".into());
     }
     let scale = settings.input.pid_scale();
+    // The relay's two levels: the output limits, or for the flow loop the
+    // flows they give.
+    let (low, high) = match map {
+        Some(map) => map.range(),
+        None => (settings.out_min, settings.out_max),
+    };
     Ok(Tuning {
         session: Session::new(
             settings.setpoint / scale,
             autotune_band(settings.input) / scale,
             settings.mode,
             settings.options,
-            settings.out_min,
-            settings.out_max,
+            low,
+            high,
         )
         .with_units(scale, settings.input.unit()),
         input: settings.input,
@@ -210,6 +314,7 @@ fn start_autotune(settings: &Settings, measurement: Option<f64>) -> Result<Tunin
         previous: settings.gains,
         previous_d_filter_s: settings.options.d_filter_s,
         seconds: 0.0,
+        map,
     })
 }
 
@@ -249,6 +354,10 @@ pub fn run_control_loop(
     let mut slots: Vec<Slot> = OUTPUTS.iter().map(|info| Slot::new(info.id)).collect();
     // The auto-tune, while one runs.
     let mut tuning: Option<Tuning> = None;
+    // Measuring the pump curve, while that runs.
+    let mut sweep: Option<CurveSweep> = None;
+    // The flow loop's eased setpoint (FlowMap); None until it starts.
+    let mut flow_reference: Option<f64> = None;
     // Gains and D filter the auto-tune finished with, kept until the
     // screen's settings show them (a moment later), so the loop does not
     // fall back to the old ones in between. Counts down in steps; gives up
@@ -259,7 +368,7 @@ pub fn run_control_loop(
         // Take a copy of the settings. Settings is `Copy`, so reading the
         // field copies the value out; the guard is dropped at the end of
         // the block and the mutex is free again before any maths.
-        let (settings, reset, autotune_request) = {
+        let (settings, reset, autotune_request, curve, curve_request) = {
             let mut guard = shared.lock().unwrap();
             // `mem::take` reads the flag and leaves `false` (or None)
             // behind.
@@ -267,8 +376,12 @@ pub fn run_control_loop(
                 guard.settings,
                 std::mem::take(&mut guard.reset_controller),
                 guard.autotune_request.take(),
+                guard.pump_curve,
+                guard.curve_request.take(),
             )
         };
+        // The flow loop's curve, when the input is the flow rate.
+        let map = FlowMap::new(&settings, curve);
         controller.set_mode(settings.mode);
         // The auto-tune's gains until the settings catch up (above).
         let mut options = settings.options;
@@ -326,7 +439,7 @@ pub fn run_control_loop(
         let mut autotune_output = None;
         let mut new_status = None;
         match autotune_request {
-            Some(true) if tuning.is_none() => match start_autotune(&settings, measurement) {
+            Some(true) if tuning.is_none() && sweep.is_none() => match start_autotune(&settings, measurement, map) {
                 Ok(started) => tuning = Some(started),
                 Err(reason) => new_status = Some(AutotuneStatus::Failed(reason)),
             },
@@ -364,7 +477,8 @@ pub fn run_control_loop(
             };
             match step {
                 SessionStep::Relay { output, cycles } => {
-                    autotune_output = Some(output);
+                    // The flow loop's test works in flows: to a duty.
+                    autotune_output = Some(running.map.map_or(output, |m| m.duty_of(output)));
                     new_status = Some(AutotuneStatus::Relay {
                         cycles,
                         seconds: running.seconds,
@@ -376,7 +490,8 @@ pub fn run_control_loop(
                     seconds,
                     window,
                 } => {
-                    autotune_output = Some(output);
+                    // The flow loop's test works in flows: to a duty.
+                    autotune_output = Some(running.map.map_or(output, |m| m.duty_of(output)));
                     new_status = Some(AutotuneStatus::Checking {
                         softened,
                         seconds,
@@ -392,7 +507,14 @@ pub fn run_control_loop(
                         d_filter_s: outcome.d_filter_s,
                         ..settings.options
                     });
-                    controller.set_integral(outcome.integral);
+                    // The flow loop's PID adds to the setpoint (FlowMap),
+                    // so its integral is the check's minus the setpoint.
+                    let feedforward = if running.map.is_some() {
+                        settings.setpoint / scale
+                    } else {
+                        0.0
+                    };
+                    controller.set_integral(outcome.integral - feedforward);
                     hold_gains = Some((outcome.gains, outcome.d_filter_s, (2.0 / DT) as u32));
                     new_status = Some(AutotuneStatus::Done {
                         result: outcome.result,
@@ -412,7 +534,10 @@ pub fn run_control_loop(
                     // The PID takes over from the last output, bumpless.
                     if let Some(value) = measurement {
                         let last = shared.lock().unwrap().history.back().map_or(0.0, |s| s.output);
-                        controller.track(settings.setpoint / scale, value / scale, last);
+                        let setpoint = settings.setpoint / scale;
+                        // In the flow loop's terms: flow on top of the setpoint.
+                        let last = running.map.map_or(last, |m| m.flow_of(last) - setpoint);
+                        controller.track(setpoint, value / scale, last);
                     }
                 }
             }
@@ -424,6 +549,74 @@ pub fn run_control_loop(
             shared.lock().unwrap().autotune = status;
         }
 
+        // Measuring the pump curve (pump_curve.rs): it drives pump A
+        // itself, through six duties, and reads the flow sensor.
+        let flow_reading = fresh(&board, SensorId::Flow, FLOW_RATE);
+        let mut sweep_output = None;
+        let mut curve_status = None;
+        match curve_request {
+            Some(true) if sweep.is_none() && tuning.is_none() => {
+                if settings.output != Output::Device(OutputId::PumpA) {
+                    curve_status = Some(CurveStatus::Failed(
+                        "set Output to Pump A first (the sweep runs the real pump)".into(),
+                    ));
+                } else if flow_reading.is_none() {
+                    curve_status = Some(CurveStatus::Failed("the flow sensor has no reading".into()));
+                } else if settings.out_max - settings.out_min < 0.05 {
+                    curve_status = Some(CurveStatus::Failed(
+                        "the output limits are too close together".into(),
+                    ));
+                } else {
+                    sweep = Some(CurveSweep::new(settings.out_min, settings.out_max));
+                }
+            }
+            Some(false) if sweep.is_some() => {
+                sweep = None;
+                curve_status = Some(CurveStatus::Failed("stopped".into()));
+            }
+            _ => {}
+        }
+        if let Some(running) = sweep.as_mut() {
+            let abort = if stopped {
+                Some("e-stop pressed")
+            } else if settings.output != Output::Device(OutputId::PumpA) {
+                Some("the output changed")
+            } else {
+                None
+            };
+            let step = match (abort, flow_reading) {
+                (Some(reason), _) => SweepStep::Failed(reason.into()),
+                (None, None) => SweepStep::Failed("lost the flow reading".into()),
+                (None, Some(flow)) => running.step(flow, DT),
+            };
+            match step {
+                SweepStep::Drive { duty, step } => {
+                    sweep_output = Some(duty);
+                    curve_status = Some(CurveStatus::Measuring { step, duty });
+                }
+                SweepStep::Done(new_curve) => {
+                    shared.lock().unwrap().pump_curve = new_curve;
+                    let saved = match saved_tuning::save_curve(&new_curve) {
+                        Ok(path) => format!("saved in {}", path.display()),
+                        Err(error) => format!("not saved: {error}"),
+                    };
+                    curve_status = Some(CurveStatus::Done(format!(
+                        "Measured: {} ({saved}).",
+                        new_curve.describe()
+                    )));
+                    // The PID carries on from where the sweep ended.
+                    controller.reset();
+                }
+                SweepStep::Failed(reason) => curve_status = Some(CurveStatus::Failed(reason)),
+            }
+            if sweep_output.is_none() {
+                sweep = None;
+            }
+        }
+        if let Some(status) = curve_status {
+            shared.lock().unwrap().curve_status = status;
+        }
+
         // While the e-stop is pressed on a real input, the output is held
         // at 0 % (the pumps are off anyway) and the controllers follow it,
         // as in Manual. So nothing winds up meanwhile, and after the
@@ -433,12 +626,16 @@ pub fn run_control_loop(
 
         let output = if let Some(relay) = autotune_output {
             relay
+        } else if let Some(duty) = sweep_output {
+            duty
         } else if estop_hold {
             let scale = settings.input.pid_scale();
             match (is_cascade, measurement, flow) {
                 (true, Some(level), Some(flow)) => cascade.track(settings.setpoint, level, flow, SAFE_OUTPUT),
                 (false, Some(value), _) => {
-                    controller.track(settings.setpoint / scale, value / scale, SAFE_OUTPUT)
+                    let setpoint = settings.setpoint / scale;
+                    let held = map.map_or(SAFE_OUTPUT, |m| m.flow_of(SAFE_OUTPUT) - setpoint);
+                    controller.track(setpoint, value / scale, held)
                 }
                 _ => {}
             }
@@ -464,7 +661,7 @@ pub fn run_control_loop(
                 (true, None) => SAFE_OUTPUT,
             }
         } else {
-            single_loop_step(&mut controller, &settings, measurement, had_reading)
+            single_loop_step(&mut controller, &settings, measurement, had_reading, map, &mut flow_reference)
         };
         had_reading = measurement.is_some() && (flow.is_some() || !is_cascade);
 
@@ -538,14 +735,54 @@ pub fn carry_setpoint(setpoint: f64, from: Input, to: Input) -> f64 {
 /// output for this measurement. The PID sees the setpoint and measurement
 /// in the input's control units (`Input::pid_scale`: steps of 100 ml/min
 /// for the flow rate, which is shown in ml/min); the plot keeps the shown units.
+///
+/// With `map` (the flow rate, see FlowMap) the PID's output is the flow it
+/// wants on top of the setpoint, and the pump curve turns setpoint plus
+/// that into a duty.
 fn single_loop_step(
     controller: &mut Pid,
     settings: &Settings,
     measurement: Option<f64>,
     had_reading: bool,
+    map: Option<FlowMap>,
+    reference: &mut Option<f64>,
 ) -> f64 {
     let scale = settings.input.pid_scale();
     let setpoint = settings.setpoint / scale;
+    if let Some(map) = map {
+        // The PID may add from (lowest flow − setpoint) up to (highest
+        // flow − setpoint): the flows the output limits allow.
+        let (low, high) = map.range();
+        controller.set_limits(low - setpoint, high - setpoint);
+        let value = measurement.map(|value| value / scale);
+        // The eased setpoint (see FlowMap). It starts from the flow, so
+        // starting up or coming back from Manual eases too.
+        let eased = match (*reference, value) {
+            (Some(previous), _) => previous + (setpoint - previous) * DT / (FLOW_REFERENCE_S + DT),
+            (None, Some(flow)) => flow,
+            (None, None) => setpoint,
+        };
+        *reference = Some(eased);
+        return match (settings.auto, value) {
+            (false, Some(value)) => {
+                // Manual: the reference follows the flow, for a smooth
+                // return to Auto.
+                *reference = Some(value);
+                controller.track(value, value, map.flow_of(settings.manual_output) - setpoint);
+                settings.manual_output
+            }
+            (false, None) => settings.manual_output,
+            (true, Some(value)) => {
+                if !had_reading {
+                    controller.reset();
+                    *reference = Some(value);
+                }
+                let trim = controller.update(eased, value, DT);
+                map.duty_of(setpoint + trim)
+            }
+            (true, None) => SAFE_OUTPUT,
+        };
+    }
     // A `match` on a pair handles all four combinations explicitly.
     match (settings.auto, measurement.map(|value| value / scale)) {
         // Manual: the hand-set value goes out unchanged, and the
@@ -712,8 +949,9 @@ mod tests {
             let settings = flow_settings(true, target, START, Mode::Pid);
             let mut pid = Pid::new(settings.mode, settings.gains, 0.0, 1.0);
             let mut flow = 0.0;
+            let mut reference = None;
             for _ in 0..(120.0 / DT) as usize {
-                let output = single_loop_step(&mut pid, &settings, Some(flow), true);
+                let output = single_loop_step(&mut pid, &settings, Some(flow), true, FlowMap::new(&settings, PumpCurve::default()), &mut reference);
                 flow += (pump_ml_per_min(output) - flow) * DT / (SIM_FLOW_LAG_S + DT);
             }
             assert!((flow - target).abs() < 15.0, "{target}: {flow}");
@@ -731,7 +969,7 @@ mod tests {
         };
         let settings = flow_settings(true, 600.0, gains, Mode::P);
         let mut pid = Pid::new(Mode::P, gains, 0.0, 1.0);
-        let output = single_loop_step(&mut pid, &settings, Some(500.0), true);
+        let output = single_loop_step(&mut pid, &settings, Some(500.0), true, None, &mut None);
         assert!((output - 0.2).abs() < 1e-9, "{output}");
     }
 
@@ -740,13 +978,13 @@ mod tests {
         let manual = flow_settings(false, 1500.0, START, Mode::Pid);
         let mut pid = Pid::new(Mode::Pid, START, 0.0, 1.0);
         for _ in 0..10 {
-            single_loop_step(&mut pid, &manual, Some(1200.0), true);
+            single_loop_step(&mut pid, &manual, Some(1200.0), true, None, &mut None);
         }
         let auto = Settings {
             auto: true,
             ..manual
         };
-        let output = single_loop_step(&mut pid, &auto, Some(1200.0), true);
+        let output = single_loop_step(&mut pid, &auto, Some(1200.0), true, None, &mut None);
         assert!((output - 0.4).abs() < 0.02, "jumped to {output}");
     }
 
@@ -835,8 +1073,9 @@ mod tests {
             };
             let mut pid = Pid::new(settings.mode, settings.gains, OUTPUT_MIN, 1.0);
             let mut flow = 0.0;
+            let mut reference = None;
             for _ in 0..(120.0 / DT) as usize {
-                let output = single_loop_step(&mut pid, &settings, Some(flow), true);
+                let output = single_loop_step(&mut pid, &settings, Some(flow), true, FlowMap::new(&settings, PumpCurve::default()), &mut reference);
                 flow += (pump_ml_per_min(output) - flow) * DT / (SIM_FLOW_LAG_S + DT);
             }
             assert!((flow - target).abs() < 15.0, "{target}: {flow}");
@@ -850,13 +1089,13 @@ mod tests {
             ..flow_settings(true, 1500.0, START, Mode::Pid)
         };
         let mut pid = Pid::new(Mode::Pid, START, OUTPUT_MIN, 1.0);
-        assert_eq!(single_loop_step(&mut pid, &settings, None, true), 0.0);
+        assert_eq!(single_loop_step(&mut pid, &settings, None, true, None, &mut None), 0.0);
         let manual = Settings {
             auto: false,
             manual_output: 0.0,
             ..settings
         };
-        assert_eq!(single_loop_step(&mut pid, &manual, Some(800.0), true), 0.0);
+        assert_eq!(single_loop_step(&mut pid, &manual, Some(800.0), true, None, &mut None), 0.0);
     }
 
     #[test]
@@ -872,19 +1111,22 @@ mod tests {
         };
         // `.err()` keeps only the reason; `unwrap_or_default` gives ""
         // if it unexpectedly started.
-        let why = |s: &Settings, m: Option<f64>| start_autotune(s, m).err().unwrap_or_default();
+        let why = |s: &Settings, m: Option<f64>| start_autotune(s, m, None).err().unwrap_or_default();
         assert!(why(&cascade, Some(20.0)).contains("cascade"));
         assert!(why(&manual, Some(200.0)).contains("Auto"));
         assert!(why(&flow, None).contains("no reading"));
-        assert!(start_autotune(&flow, Some(200.0)).is_ok());
+        assert!(start_autotune(&flow, Some(200.0), None).is_ok());
     }
 
     /// The real flow reading, step by step: the water follows the pump
-    /// within about 0.3 s, and the sensor counts pulses for a whole second
-    /// and then holds that average until the next count (sensors/flow.rs).
+    /// within about 0.3 s, and the sensor reports, every 0.1 s, the
+    /// average flow over the last 0.3 s (the pulses it timed, flow.rs).
     struct FlowRig {
+        /// The pump's flow relative to the measured curve (1.1: 10 %
+        /// more, as a warm pump might give).
+        strength: f64,
         water: f64,
-        sum: f64,
+        recent: VecDeque<f64>,
         steps: usize,
         reading: f64,
     }
@@ -892,8 +1134,9 @@ mod tests {
     impl FlowRig {
         fn new() -> Self {
             FlowRig {
+                strength: 1.0,
                 water: 0.0,
-                sum: 0.0,
+                recent: VecDeque::new(),
                 steps: 0,
                 reading: 0.0,
             }
@@ -901,13 +1144,15 @@ mod tests {
 
         /// Advance one control period with this output; the reading.
         fn step(&mut self, output: f64) -> f64 {
-            self.water += (pump_ml_per_min(output) - self.water) * DT / (0.3 + DT);
-            self.sum += self.water;
+            let pumped = self.strength * pump_ml_per_min(output);
+            self.water += (pumped - self.water) * DT / (0.3 + DT);
+            self.recent.push_back(self.water);
+            if self.recent.len() as f64 * DT > 0.3 {
+                self.recent.pop_front();
+            }
             self.steps += 1;
-            if self.steps as f64 * DT >= 1.0 {
-                self.reading = self.sum / self.steps as f64;
-                self.sum = 0.0;
-                self.steps = 0;
+            if self.steps.is_multiple_of(2) {
+                self.reading = self.recent.iter().sum::<f64>() / self.recent.len() as f64;
             }
             self.reading
         }
@@ -925,33 +1170,37 @@ mod tests {
             ..flow_settings(true, 250.0, START, Mode::Pi)
         };
         let scale = settings.input.pid_scale();
-        let mut tuning = start_autotune(&settings, Some(0.0)).unwrap();
+        let map = FlowMap::new(&settings, PumpCurve::default());
+        let mut tuning = start_autotune(&settings, Some(0.0), map).unwrap();
         let mut rig = FlowRig::new();
         let mut flow = 0.0;
         let mut last_output = 0.0;
         let outcome = loop {
             match tuning.session.step(flow / scale, DT) {
                 SessionStep::Relay { output, .. } | SessionStep::Checking { output, .. } => {
-                    last_output = output;
-                    flow = rig.step(output);
+                    // The session asks for a flow; the curve gives the duty.
+                    last_output = map.unwrap().duty_of(output);
+                    flow = rig.step(last_output);
                 }
                 SessionStep::Done(outcome) => break outcome,
                 SessionStep::Failed(reason) => panic!("{reason}"),
             }
         };
         let gains = outcome.gains;
-        // The sliders go to Kp 1 and Ki 0.5.
-        assert!(gains.kp < 1.0 && gains.ki < 0.5, "{outcome:?}");
+        // The flow rate's sliders go to Kp 5 and Ki 5 (main.rs gain_limits).
+        assert!(gains.kp < 5.0 && gains.ki < 5.0, "{outcome:?}");
 
         // The control loop takes over the way run_control_loop does: the
         // checked gains and the check's integral. Its first output must
         // follow on from the check's last one.
         let tuned = Settings { gains, ..settings };
         let mut pid = Pid::new(Mode::Pi, gains, OUTPUT_MIN, 1.0);
-        pid.set_integral(outcome.integral);
+        // As run_control_loop does: the flow loop's PID adds to the setpoint.
+        let mut reference = None;
+        pid.set_integral(outcome.integral - tuned.setpoint / scale);
         let mut last_minute = Vec::new();
         for step in 0..(120.0 / DT) as usize {
-            let output = single_loop_step(&mut pid, &tuned, Some(flow), true);
+            let output = single_loop_step(&mut pid, &tuned, Some(flow), true, FlowMap::new(&tuned, PumpCurve::default()), &mut reference);
             if step == 0 {
                 assert!((output - last_output).abs() < 0.05, "{last_output} -> {output}");
             }
@@ -964,5 +1213,58 @@ mod tests {
         // over the last minute.
         let average = last_minute.iter().sum::<f64>() / last_minute.len() as f64;
         assert!((average - 250.0).abs() < 5.0, "{outcome:?}: {average}");
+    }
+
+    /// What the pump curve is for: one set of gains for every setpoint.
+    /// Setpoint steps up and down across pump A's range, on a pump 10 %
+    /// stronger than its curve says, with the realistic reading. Every
+    /// step must settle on its setpoint without a big overshoot, and the
+    /// duty must jump at once on each step (feedforward).
+    #[test]
+    fn one_tuning_holds_every_setpoint_with_the_curve() {
+        // The flow rate's starting gains (main.rs starting_gains).
+        let gains = Gains {
+            kp: 0.5,
+            ki: 0.7,
+            kd: 0.0,
+        };
+        let mut settings = Settings {
+            out_min: OUTPUT_MIN,
+            ..flow_settings(true, 200.0, gains, Mode::Pi)
+        };
+        let mut pid = Pid::new(Mode::Pi, gains, OUTPUT_MIN, 1.0);
+        let mut rig = FlowRig::new();
+        rig.strength = 1.1;
+        let mut flow = 0.0;
+        let mut previous = 0.0;
+        let mut reference = None;
+        for setpoint in [200.0, 320.0, 230.0, 280.0, 210.0] {
+            settings.setpoint = setpoint;
+            let map = FlowMap::new(&settings, PumpCurve::default());
+            let up = setpoint > previous;
+            let mut worst = 0.0f64;
+            let mut last_seconds = Vec::new();
+            let mut duty_before = None;
+            for step in 0..(15.0 / DT) as usize {
+                let duty = single_loop_step(&mut pid, &settings, Some(flow), true, map, &mut reference);
+                if step == 0 {
+                    duty_before = Some(duty);
+                }
+                flow = rig.step(duty);
+                // Overshoot: past the setpoint in the direction of the step.
+                let past = if up { flow - setpoint } else { setpoint - flow };
+                worst = worst.max(past);
+                if step as f64 * DT >= 10.0 {
+                    last_seconds.push(flow);
+                }
+            }
+            let average = last_seconds.iter().sum::<f64>() / last_seconds.len() as f64;
+            assert!((average - setpoint).abs() < 3.0, "{setpoint}: settled at {average}");
+            assert!(worst < 15.0, "{setpoint}: overshoot {worst}");
+            // The first duty after the step is already near the curve's.
+            let expected = PumpCurve::default().duty_for(setpoint).clamp(OUTPUT_MIN, 1.0);
+            assert!((duty_before.unwrap() - expected).abs() < 0.15, "{setpoint}");
+            previous = setpoint;
+        }
     }
 }

@@ -19,6 +19,7 @@ pub mod outputs;
 pub mod pid;
 pub mod pinout_svg;
 pub mod pins;
+pub mod pump_curve;
 pub mod plant;
 pub mod sensors;
 pub mod stats;

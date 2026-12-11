@@ -331,9 +331,11 @@ const CHECK_PERIODS: f64 = 10.0;
 const MAX_SOFTENINGS: usize = 3;
 /// Each softening multiplies all three gains by this.
 const SOFTEN: f64 = 0.7;
-/// The output may move at most this much (peak to peak, 0..1) in the
-/// judged part of the check: more is a jumpy pump.
-const MAX_OUTPUT_SWING: f64 = 0.2;
+/// The output may move at most this share of its range (peak to peak) in
+/// the judged part of the check: more is a jumpy pump. A share, not a
+/// percentage of duty, because the flow loop's output is a flow request
+/// (pump_curve.rs). With limits 50-100 % it is 20 % of duty.
+const MAX_OUTPUT_SWING: f64 = 0.4;
 /// In PD and PID, the D filter is at least the ultimate period divided by
 /// this. The D term reacts to how fast the reading changes, and a reading
 /// that moves in steps (the flow sensor counts for a whole second) would
@@ -356,6 +358,8 @@ pub struct Session {
     hysteresis: f64,
     mode: Mode,
     options: Options,
+    /// out_high − out_low, for MAX_OUTPUT_SWING.
+    out_range: f64,
     phase: Phase,
     /// The check phase's PID, until the check starts.
     pid: Option<Pid>,
@@ -456,6 +460,7 @@ impl Session {
             hysteresis: hysteresis.abs(),
             mode,
             options,
+            out_range: out_high - out_low,
             phase: Phase::Relay(RelayTuner::new(setpoint, sign, hysteresis, out_low, out_high)),
             pid: Some(pid),
         }
@@ -542,7 +547,8 @@ impl Session {
                 // with an integral must sit on the setpoint.
                 let has_integral = matches!(self.mode, Mode::Pi | Mode::Pid);
                 let offset_ok = !has_integral || (mean - self.setpoint).abs() <= self.hysteresis;
-                let calm = swing <= 1.5 * self.hysteresis && output_swing <= MAX_OUTPUT_SWING;
+                let calm = swing <= 1.5 * self.hysteresis
+                    && output_swing <= MAX_OUTPUT_SWING * self.out_range;
                 if calm && offset_ok {
                     return SessionStep::Done(self.outcome(swing, None));
                 }
@@ -551,8 +557,8 @@ impl Session {
                         format!("the value settled {:.3} from the setpoint", mean - self.setpoint)
                     } else {
                         format!(
-                            "the value still swings ±{swing:.3} and the output {:.0} %",
-                            output_swing * 100.0
+                            "the value still swings ±{swing:.3} and the output {:.0} % of its range",
+                            output_swing / self.out_range * 100.0
                         )
                     };
                     let warning = format!("after {MAX_SOFTENINGS} softenings {why}");
@@ -711,7 +717,8 @@ mod tests {
         let dt = 0.05;
         let mut level = 0.0f64;
         let mut up = true;
-        let mut session = Session::new(1.0, 0.05, Mode::Pi, Options::default(), 0.0, 1.0);
+        // The rig's limits, 50-100 %: the output may move 20 % of duty.
+        let mut session = Session::new(0.375, 0.05, Mode::Pi, Options::default(), 0.5, 1.0);
         let outcome = loop {
             // Noise of ±0.04, alternating: just inside the dead band.
             up = !up;
@@ -721,7 +728,9 @@ mod tests {
                 SessionStep::Done(outcome) => break outcome,
                 SessionStep::Failed(reason) => panic!("{reason}"),
             };
-            level += (2.0 * output - level) * dt / 0.5;
+            // A weak process (gain 0.5): high gains, so the noise
+            // moves the output a lot.
+            level += (0.5 * output - level) * dt / 0.5;
         };
         let first = suggest(Mode::Pi, outcome.result);
         assert!(outcome.softened > 0, "{outcome:?}");

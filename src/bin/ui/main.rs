@@ -69,8 +69,8 @@ use cards::{
     buttons_row, detected_row, estop_row, keypad_row, output_rows, sensor_rows, update_rows,
 };
 use control::{
-    carry_setpoint, run_control_loop, status_text, AutotuneStatus, Sample, Settings, Shared,
-    SharedState, HISTORY_LEN, OUTPUT_MIN, PUMP_B_MIN,
+    carry_setpoint, run_control_loop, status_text, AutotuneStatus, CurveStatus, Sample, Settings,
+    Shared, SharedState, HISTORY_LEN, OUTPUT_MIN, PUMP_B_MIN,
 };
 use pid_rust_demo::buttons::{self, Button, ButtonQueue, ButtonStatus};
 use pid_rust_demo::cascade::InnerTuning;
@@ -123,7 +123,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut initial = starting_settings(inputs[start_input], output_choices[0]);
     // Gains the auto-tune saved for this input win over the built-in ones
     // (and are what the Reset button goes back to).
-    if let Some((mode, gains)) = saved_tuning::find(initial.input) {
+    if let Some((mode, gains)) = saved_tuning::find(initial.input).or_else(|| starting_gains(initial.input)) {
         initial.mode = mode;
         initial.gains = gains;
     }
@@ -133,6 +133,10 @@ fn main() -> Result<(), slint::PlatformError> {
         reset_controller: false,
         autotune_request: None,
         autotune: AutotuneStatus::Idle,
+        // The measured curve if one was saved, else the built-in one.
+        pump_curve: saved_tuning::load_curve(),
+        curve_request: None,
+        curve_status: CurveStatus::Idle,
     }));
 
     // Start the sensor threads. They run whether or not a sensor is the
@@ -274,6 +278,7 @@ fn show_starting_values(
     window.set_pv_max(initial.input.max() as f32);
     window.set_pv_decimals(initial.input.decimals() as i32);
     window.set_cascade(matches!(initial.input, Input::Cascade { .. }));
+    show_gain_limits(window, initial.input);
     window.set_input_simulated(!is_live(initial.input, initial.output));
     let names: Vec<SharedString> = output_choices.iter().map(|o| o.label().into()).collect();
     window.set_output_names(ModelRc::new(VecModel::from(names)));
@@ -467,8 +472,9 @@ fn connect_settings(
             window.set_setpoint(setpoint as f32);
             // The Tuning page shows the inner loop's settings only then.
             window.set_cascade(matches!(input, Input::Cascade { .. }));
-            // Gains the auto-tune saved for this input, if any.
-            if let Some((mode, gains)) = saved_tuning::find(input) {
+            show_gain_limits(&window, input);
+            // Gains saved for this input, or its own starting gains.
+            if let Some((mode, gains)) = saved_tuning::find(input).or_else(|| starting_gains(input)) {
                 show_gains(&window, mode, gains);
             }
         }
@@ -482,6 +488,50 @@ fn connect_settings(
         // holding the lock, which the panic handler then deals with.
         shared.lock().unwrap().settings = settings;
     });
+}
+
+/// Starting gains for inputs that need their own, when none are saved.
+/// The flow rate, straightened by the pump curve: PI, Kp 0.5, Ki 0.7. On
+/// the rig (11 December 2026) that one pair took six setpoints from 205
+/// to 280 ml/min to within 5 ml/min in 0.6-0.7 s, with at most 5 ml/min
+/// overshoot and ±1 ml/min afterwards (Kp 1.0, Ki 1.0 was as fast but
+/// overshot by up to 22). The level loops keep whatever the page shows.
+fn starting_gains(input: Input) -> Option<(Mode, Gains)> {
+    match input {
+        Input::Sensor {
+            sensor: SensorId::Flow,
+            ..
+        } => Some((
+            Mode::Pi,
+            Gains {
+                kp: 0.5,
+                ki: 0.7,
+                kd: 0.0,
+            },
+        )),
+        _ => None,
+    }
+}
+
+/// The gain sliders' tops for an input: (Kp, Ki, Kd). The flow rate,
+/// straightened by the pump curve (control.rs FlowMap), is a fast, linear
+/// loop in which 10 ml/min more asked gives 10 ml/min more, and it takes
+/// gains of 1-3; the level loops need well under 1.
+fn gain_limits(input: Input) -> (f32, f32, f32) {
+    match input {
+        Input::Sensor {
+            sensor: SensorId::Flow,
+            ..
+        } => (5.0, 5.0, 1.0),
+        _ => (1.0, 0.5, 0.5),
+    }
+}
+
+fn show_gain_limits(window: &MainWindow, input: Input) {
+    let (kp, ki, kd) = gain_limits(input);
+    window.set_kp_max(kp);
+    window.set_ki_max(ki);
+    window.set_kd_max(kd);
 }
 
 /// Put a mode and gains on the Tuning page.
@@ -498,6 +548,10 @@ fn show_gains(window: &MainWindow, mode: Mode, gains: Gains) {
 /// (`show_autotune`); Keep saves them, Undo puts the old ones back. Save
 /// gains stores whatever the page shows, for gains set by hand.
 fn connect_autotune(window: &MainWindow, shared: &SharedState, inputs: Vec<Input>) {
+    let state = Arc::clone(shared);
+    window.on_curve_start(move || state.lock().unwrap().curve_request = Some(true));
+    let state = Arc::clone(shared);
+    window.on_curve_stop(move || state.lock().unwrap().curve_request = Some(false));
     let state = Arc::clone(shared);
     window.on_autotune_start(move || state.lock().unwrap().autotune_request = Some(true));
     let state = Arc::clone(shared);
@@ -894,15 +948,31 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
     // Copy what we need out and release the lock straight away, so the
     // control thread is blocked for as short a time as possible. The
     // inner braces end the guard's scope.
-    let (history, settings, autotune): (Vec<Sample>, Settings, AutotuneStatus) = {
+    let (history, settings, autotune, curve, curve_status) = {
         let guard = shared.lock().unwrap();
         (
-            guard.history.iter().copied().collect(),
+            guard.history.iter().copied().collect::<Vec<Sample>>(),
             guard.settings,
             guard.autotune.clone(),
+            guard.pump_curve,
+            guard.curve_status.clone(),
         )
     };
     show_autotune(window, shared, &autotune);
+    // The pump curve section: the curve in use, and the sweep's state.
+    let (curve_state, curve_text) = match &curve_status {
+        CurveStatus::Idle => (0, format!("In use: {}.", curve.describe())),
+        CurveStatus::Measuring { step, duty } => (
+            1,
+            format!("Measuring {step} of 6: pump A at {:.0} %, 5 s each.", duty * 100.0),
+        ),
+        CurveStatus::Done(text) => (0, text.clone()),
+        CurveStatus::Failed(reason) => (3, format!("Pump curve: {reason}. In use: {}.", curve.describe())),
+    };
+    window.set_curve_state(curve_state);
+    if window.get_curve_text() != curve_text.as_str() {
+        window.set_curve_text(curve_text.into());
+    }
 
     // `.iter().map(...)` transforms each sample lazily; the closure
     // `|s| s.measured` picks one field. `.into()` converts a Rust String
@@ -947,6 +1017,9 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
             }
             AutotuneStatus::Checking { .. } => status = format!("AUTO-TUNE 2/2, checking  {status}"),
             _ => {}
+        }
+        if let CurveStatus::Measuring { step, .. } = curve_status {
+            status = format!("PUMP CURVE {step}/6  {status}");
         }
         window.set_status(status.into());
     }

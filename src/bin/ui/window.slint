@@ -412,6 +412,12 @@ export component MainWindow inherits Window {
     in-out property <float> kp;
     in-out property <float> ki;
     in-out property <float> kd;
+    // The gain sliders' tops: they depend on the input (main.rs
+    // `gain_limits`; the flow loop through its pump curve takes bigger
+    // gains than the level loops).
+    in property <float> kp-max: 1;
+    in property <float> ki-max: 0.5;
+    in property <float> kd-max: 0.5;
     in-out property <bool> inverted;
     in-out property <bool> anti-windup: true;
     in-out property <float> d-filter;
@@ -434,6 +440,12 @@ export component MainWindow inherits Window {
     callback autotune-undo();
     // Save the gains on the page for the current input (set by hand).
     callback save-gains();
+    // Pump curve (Tuning page, pump_curve.rs). State: 0 idle, 1 measuring,
+    // 3 failed. Rust keeps both up to date.
+    in property <int> curve-state: 0;
+    in property <string> curve-text;
+    callback curve-start();
+    callback curve-stop();
     callback settings-changed();
     callback sensor-toggled(int, bool);
     // Fired when a tab is tapped, so Rust can start or stop the stats.
@@ -782,7 +794,7 @@ export component MainWindow inherits Window {
                     field: 3;
                     label: "Kp";
                     note: "proportional";
-                    maximum: 1;
+                    maximum: root.kp-max;
                     value <=> root.kp;
                     changed => { root.settings-changed(); }
                 }
@@ -792,7 +804,7 @@ export component MainWindow inherits Window {
                     label: "Ki";
                     note: root.mode-index == 1 || root.mode-index == 3 ? "integral" : "off in this mode";
                     enabled: root.mode-index == 1 || root.mode-index == 3;
-                    maximum: 0.5;
+                    maximum: root.ki-max;
                     decimals: 3;
                     value <=> root.ki;
                     changed => { root.settings-changed(); }
@@ -802,7 +814,7 @@ export component MainWindow inherits Window {
                     label: "Kd";
                     note: root.mode-index >= 2 ? "derivative" : "off in this mode";
                     enabled: root.mode-index >= 2;
-                    maximum: 0.5;
+                    maximum: root.kd-max;
                     decimals: 3;
                     value <=> root.kd;
                     changed => { root.settings-changed(); }
@@ -904,6 +916,36 @@ export component MainWindow inherits Window {
                     text: root.autotune-text;
                     font-size: Theme.t-small;
                     color: root.autotune-state == 3 ? Theme.accent : Theme.ink;
+                    wrap: word-wrap;
+                }
+
+                // Pump curve: the flow-rate loop turns the flow it wants
+                // into a PWM duty with it (pump_curve.rs, control.rs).
+                Heading { text: "Pump curve (flow rate)"; }
+                Text {
+                    text: "The flow-rate loop asks for a flow, and this curve turns it into a duty, so one tuning fits every setpoint. Measuring runs pump A from Maximum down to Minimum, 5 s at each of six steps (Output: Pump A). Measure again if the pump or its supply changes.";
+                    font-size: Theme.t-small;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    if root.curve-state != 1: Chip {
+                        text: "Measure pump curve";
+                        clicked => { root.curve-start(); }
+                    }
+                    if root.curve-state == 1: Chip {
+                        text: "Stop";
+                        on: true;
+                        dot: Theme.accent;
+                        clicked => { root.curve-stop(); }
+                    }
+                }
+                Text {
+                    text: root.curve-text;
+                    font-size: Theme.t-small;
+                    color: root.curve-state == 3 ? Theme.accent : Theme.ink;
                     wrap: word-wrap;
                 }
 

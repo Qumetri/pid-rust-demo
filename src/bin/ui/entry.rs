@@ -246,13 +246,15 @@ pub fn request(
 }
 
 /// Start typing a gain (`KP`, `KI` or `KD`), for the panel buttons. The
-/// ranges and decimals must match the Tuning page's sliders in
-/// window.slint (`maximum:` and `decimals:`; Kp has the TuneSlider
-/// default of 2, Ki and Kd 3, since auto-tuned values can be small).
+/// ranges and decimals match the Tuning page's sliders in window.slint:
+/// the tops come from the window (they depend on the input), Kp has the
+/// TuneSlider default of 2 decimals, Ki and Kd 3 (auto-tuned values can
+/// be small).
 pub fn request_gain(window: &MainWindow, editor: &SharedEditor, id: i32) {
     let (maximum, decimals) = match id {
-        KP => (1.0, 2),
-        KI | KD => (0.5, 3),
+        KP => (window.get_kp_max() as f64, 2),
+        KI => (window.get_ki_max() as f64, 3),
+        KD => (window.get_kd_max() as f64, 3),
         _ => return,
     };
     request(window, editor, id, (0.0, maximum), 1.0, decimals);
