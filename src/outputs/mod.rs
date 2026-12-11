@@ -1,5 +1,4 @@
-//! Real outputs: the two pumps on the VMA409 motor driver, and the
-//! MCP4725 DAC for driving an external device.
+//! Real outputs: the two pumps on the VMA409 motor driver.
 //!
 //! The control loop owns the output drivers (one thread, so a write never
 //! waits for a lock held by another thread) and publishes their state to
@@ -10,14 +9,12 @@
 //!   Pump B   the disturbance: drains the tank, set by the Pump B slider
 //!            (50–100 %, or random every 10 s), to show how the
 //!            controller fights a load change
-//!   DAC      0–3.3 V analogue output for an external actuator, when the
-//!            box is used as a general-purpose controller
+//! (An MCP4725 DAC output was dropped on 10 December 2026.)
 //!
 //! Safety: every output starts at 0 and returns to 0 when it is no longer
 //! selected or the program ends. The e-stop cuts pump power in hardware;
 //! the software never relies on itself for that.
 
-pub mod dac;
 pub mod pump;
 
 use std::sync::{Arc, Mutex};
@@ -27,7 +24,6 @@ use std::time::{Duration, Instant};
 pub enum OutputId {
     PumpA = 0,
     PumpB = 1,
-    Dac = 2,
 }
 
 pub struct OutputInfo {
@@ -37,7 +33,7 @@ pub struct OutputInfo {
     pub role: &'static str,
 }
 
-pub const OUTPUTS: [OutputInfo; 3] = [
+pub const OUTPUTS: [OutputInfo; 2] = [
     OutputInfo {
         id: OutputId::PumpA,
         name: "Pump A (VMA409 channel A)",
@@ -50,12 +46,6 @@ pub const OUTPUTS: [OutputInfo; 3] = [
         wiring: "ENB ← GPIO13 (pin 33), jumper off. IN3 ← 3.3 V (pin 17), IN4 → GND. GND ↔ pin 34",
         role: "Disturbance: drains the tank, 50–100 % by hand or random (used with Pump A)",
     },
-    OutputInfo {
-        id: OutputId::Dac,
-        name: "DAC MCP4725",
-        wiring: "I2C 0x60: SDA GPIO2 (pin 3), SCL GPIO3 (pin 5), VCC 3.3 V",
-        role: "External controller output, 0–3.3 V",
-    },
 ];
 
 /// Every output driver: take a value from 0.0 (off) to 1.0 (full).
@@ -67,7 +57,6 @@ fn open(id: OutputId) -> Result<Box<dyn Actuator>, String> {
     match id {
         OutputId::PumpA => Ok(Box::new(pump::Pump::open(0)?)),
         OutputId::PumpB => Ok(Box::new(pump::Pump::open(1)?)),
-        OutputId::Dac => Ok(Box::new(dac::Mcp4725::open()?)),
     }
 }
 
@@ -76,7 +65,6 @@ fn open(id: OutputId) -> Result<Box<dyn Actuator>, String> {
 /// and from the panic handler.
 pub fn all_safe() {
     pump::all_off();
-    dac::all_off();
 }
 
 /// Where the controller's output goes.
@@ -93,7 +81,6 @@ impl Output {
             Output::SimulationOnly => "Simulation only",
             Output::Device(OutputId::PumpA) => "Pump A",
             Output::Device(OutputId::PumpB) => "Pump B",
-            Output::Device(OutputId::Dac) => "DAC 0–3.3 V",
         }
     }
 }
@@ -104,7 +91,6 @@ pub fn choices() -> Vec<Output> {
     vec![
         Output::SimulationOnly,
         Output::Device(OutputId::PumpA),
-        Output::Device(OutputId::Dac),
     ]
 }
 
@@ -206,7 +192,7 @@ mod tests {
 
     #[test]
     fn released_slot_reports_idle() {
-        let mut slot = Slot::new(OutputId::Dac);
+        let mut slot = Slot::new(OutputId::PumpB);
         let mut status = OutputStatus {
             active: true,
             value: 0.5,

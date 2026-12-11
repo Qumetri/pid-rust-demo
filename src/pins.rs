@@ -22,7 +22,7 @@ pub enum Device {
     Dht22,
     PumpA,
     PumpB,
-    /// The I2C bus: MCP4725 DAC and GY-521 (MPU6050).
+    /// The I2C bus: the GY-521 (MPU6050).
     I2c,
     EStop,
     Buttons,
@@ -87,7 +87,6 @@ impl Device {
         match id {
             OutputId::PumpA => Device::PumpA,
             OutputId::PumpB => Device::PumpB,
-            OutputId::Dac => Device::I2c,
         }
     }
 }
@@ -195,7 +194,7 @@ pub const HEADER: [Pin; 40] = [
     pin(14, "GND", "", Ground, &[]),
     planned(15, "GPIO22", "E-stop sense", &[EStop]),
     pin(16, "GPIO23", "Ultrasonic Trig", Signal, &[Ultrasonic]),
-    pin(17, "3V3", "DAC, IMU, VMA409 IN1/IN3", Power3v3, &[I2c, PumpA, PumpB]),
+    pin(17, "3V3", "IMU, VMA409 IN1/IN3", Power3v3, &[I2c, PumpA, PumpB]),
     pin(18, "GPIO24", "Ultrasonic Echo", Signal, &[Ultrasonic]),
     pin(19, "GPIO10", "Keypad row 1", Signal, &[Keypad]),
     pin(20, "GND", "", Ground, &[]),

@@ -85,7 +85,7 @@
 <text x="484.0" y="334" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">17</text>
 <rect x="380.0" y="319" width="74" height="22" rx="4" fill="#e36209" stroke="#d1d5da"/>
 <text x="417.0" y="335" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">3.3 V</text>
-<text x="370.0" y="335" text-anchor="end" font-size="13" fill="#24292e">DAC, IMU, VMA409 IN1/IN3</text>
+<text x="370.0" y="335" text-anchor="end" font-size="13" fill="#24292e">IMU, VMA409 IN1/IN3</text>
 <circle cx="516.0" cy="330" r="9" fill="#d4af37"/>
 <text x="516.0" y="334" text-anchor="middle" font-size="10" font-weight="bold" fill="#24292e">18</text>
 <rect x="546.0" y="319" width="74" height="22" rx="4" fill="#22863a" stroke="#d1d5da"/>

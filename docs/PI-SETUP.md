@@ -115,7 +115,7 @@ What it does:
 - runs `target/release/ui`, the last build, fullscreen at scale factor 2;
 - keeps the login prompt off the panel (SSH is unaffected);
 - restarts the app 2 seconds after a crash, or if it started before the display was ready;
-- after the app stops for any reason, runs `ui --safe-outputs`, which sets the pumps to 0 % and the DAC to 0 V.
+- after the app stops for any reason, runs `ui --safe-outputs`, which sets the pumps to 0 %.
 
 | Task | Command |
 |---|---|
@@ -145,7 +145,7 @@ To undo: `sudo rm /etc/sudoers.d/010_pidcontroller-nopasswd`.
 saved as `config.txt.bak-2026-12-01`). See [IO-MAP.md](IO-MAP.md) for what each is for.
 
 ```
-dtparam=i2c_arm=on                                  # MCP4725 DAC, MPU6050
+dtparam=i2c_arm=on                                  # MPU6050 (GY-521)
 dtoverlay=dht11,gpiopin=4                           # DHT-22 (kernel driver)
 dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4   # pump PWM; disables the 3.5 mm audio jack
 ```

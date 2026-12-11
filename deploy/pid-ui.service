@@ -22,7 +22,7 @@ WorkingDirectory=/home/pidcontroller/PIDproject/pid-rust-demo
 # Runs whatever was built last with `cargo build --release --features kms`.
 ExecStart=/home/pidcontroller/PIDproject/pid-rust-demo/target/release/ui
 # After the program ends for any reason (stop, crash, kill), switch every
-# real output off: pumps to 0 % duty, DAC to 0 V. A killed program cannot
+# real output off: pumps to 0 % duty. A killed program cannot
 # do this itself.
 ExecStopPost=/home/pidcontroller/PIDproject/pid-rust-demo/target/release/ui --safe-outputs
 Environment=SLINT_BACKEND=linuxkms-femtovg

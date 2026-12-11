@@ -6,7 +6,6 @@
 //! (or `sudo raspi-config`), then reboot. /dev/i2c-1 then appears.
 //!
 //! Devices on the bus of this project:
-//!   0x60–0x67  MCP4725 DAC (most boards 0x60, Adafruit's 0x62)
 //!   0x68       MPU6050 on the GY-521 board
 //!   0x23       BH1750 light sensor, if one is added later
 //!   0x48       ADS1115 ADC, if one is added later

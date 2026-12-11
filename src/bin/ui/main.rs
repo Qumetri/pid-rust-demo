@@ -358,7 +358,7 @@ fn connect_real_switch(window: &MainWindow, inputs: Vec<Input>, output_choices: 
             .unwrap_or(Output::SimulationOnly);
         let next_output = match (next.is_simulated(), current_output) {
             (true, _) => Output::SimulationOnly,
-            // Already a real output (the DAC, say): keep it.
+            // A real output is already chosen: keep it.
             (false, Output::Device(_)) => current_output,
             (false, Output::SimulationOnly) => Output::Device(OutputId::PumpA),
         };

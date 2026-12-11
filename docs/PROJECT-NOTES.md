@@ -11,6 +11,10 @@ else is from the planning sessions. Hardware behaviour marked *unverified* has n
 verified that day is in [§11](#11-bring-up-on-the-pi-26-november-2026). The step-by-step setup is in
 [`PI-SETUP.md`](PI-SETUP.md), and every pin in [`IO-MAP.md`](IO-MAP.md).
 
+**Update, 10 December 2026:** the MCP4725 DAC is dropped from the project and its code removed (`src/outputs/dac.rs`,
+the "DAC" output choice and card). Mentions of it below are history. The external port is now four lines with dual-use
+EXT3/EXT4 (ultrasonic or I²C) and autodetection in the app: see [`IO-MAP.md`](IO-MAP.md) §7.
+
 **Update, 9 December 2026:** a cascade controller (level → flow → pump) can be chosen as the input, and the VMA409
 board has its own wiring picture; see [§12 "Cascade controller"](#cascade-controller-9-december).
 

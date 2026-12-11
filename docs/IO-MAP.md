@@ -29,8 +29,6 @@ flowchart LR
     T[(Tank)]
     US["Ultrasonic sensor<br/>above the water"]
     FS["Flow sensor<br/>in the pump A line"]
-    DAC[MCP4725 DAC]
-    EXT[External actuator]
     DHT[DHT-22]
     IMU[GY-521]
     ESTOP[E-stop]
@@ -42,8 +40,6 @@ flowchart LR
     T -->|drains| PB
     US -->|"level, GPIO23 and 24"| PI
     FS -->|"pulses, GPIO17"| PI
-    PI -->|I2C| DAC
-    DAC -->|"0 to 3.3 V"| EXT
     DHT -->|"GPIO4, monitoring"| PI
     IMU -->|"I2C, monitoring"| PI
     ESTOP -.->|cuts pump power| VMA
@@ -60,7 +56,6 @@ it must correct.
 | GY-521 (MPU6050) | input | Monitoring only until its role is decided: pump vibration, rig tilt | driver (I2C on) |
 | Pump A on VMA409 channel A | output | **Controller output**: fills the tank | driver (PWM on) |
 | Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, 50–100 % by hand or random every 10 s, to show load rejection | driver (PWM on) |
-| MCP4725 DAC | output | **Controller output** for external use: 0–3.3 V analogue | driver (I2C on) |
 | E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it and show it | planned |
 | 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | input | Settings changes page; Kp/Ki/Kd open that gain for the keypad; Reset cancels typing or restores the starting tuning | driver (`src/buttons.rs`, `src/bin/ui/panel.rs`), untested on the real buttons |
 | 3×4 keypad (0–9, `*`, `#`) | input | Number entry for setpoint, gains and limits, alongside the sliders | driver (`src/keypad.rs`), untested on the real keypad |
@@ -97,7 +92,7 @@ GPIO14/15 are left free because `cmdline.txt` runs the serial console on them (`
 
 | GPIO | Pin | Use | Notes |
 |---|---|---|---|
-| 2 | 3 | I2C SDA | MCP4725 (0x60), MPU6050 (0x68), later a light sensor (BH1750, 0x23) or ADS1115 (0x48) |
+| 2 | 3 | I2C SDA | MPU6050 (0x68), later a light sensor (BH1750, 0x23) or ADS1115 (0x48) |
 | 3 | 5 | I2C SCL | same bus |
 | 4 | 7 | DHT-22 data | 10 kΩ pull-up to 3.3 V (often on the module) |
 | 17 | 11 | Flow sensor pulses | **Divider needed**: the signal swings to the sensor's 5 V supply |
@@ -187,12 +182,13 @@ flowchart LR
 | VMA409 terminal | Connect to | Notes |
 |---|---|---|
 | **VMS** (screw) | Pump supply **+**, through a **2–3 A fuse** and the **e-stop** | The e-stop must cut this line, so pumps stop whatever the software does |
-| **GND** (screw) | Pump supply **−** *and* Pi **GND, pin 34** | Common ground: without it the PWM signals have no reference |
+| **GND** (screw) | Pump supply **−** | The same ground as the header GND pin, inside the board |
 | **5V** (screw) | Nothing | Never connect it to the Pi's 5 V (see the 5V_EN note below) |
 | **ENA** | Pi **GPIO12, pin 32** | Pump A speed. **Remove the ENA jumper** first, or pump A runs flat out |
 | **ENB** | Pi **GPIO13, pin 33** | Pump B speed. **Remove the ENB jumper** first |
 | **IN1, IN3** | Pi **3.3 V, pin 17** (one wire, bridged to both) | "Forward". 3.3 V counts as high for the L298N. The board's own +5V header pin also works and needs no wire to the Pi |
-| **IN2, IN4** | GND (the board's header GND) | "Not reverse" |
+| **IN2, IN4** | Linked to the header **GND** pin | "Not reverse" |
+| **GND** (header pin, next to the signal pins) | Pi **GND, pin 34** | The shared ground: without it the PWM signals have no reference. Putting it on the header keeps all Pi wires together |
 | **MOTOR A** (2 screws) | Pump A | Fills the tank; the controller's output. If its flow is weak, swap its two leads |
 | **MOTOR B** (2 screws) | Pump B | Drains the tank; the Pump B slider |
 
@@ -239,7 +235,7 @@ pump supply and the blue screws.
 | ENA | Pi pin 32 (GPIO12, PWM), ENA jumper off |
 | IN1 | Pi pin 17 (3.3 V) |
 | IN2 | GND (header GND) |
-| GND (header pin or blue screw) | Pi pin 34 |
+| GND (header pin) | Pi pin 34 (the blue GND screw would work too: same ground) |
 | VMS / GND blue screws | Pump supply + (through fuse and e-stop) / − |
 | MOTOR A | Pump A |
 
@@ -311,7 +307,6 @@ The Pi's GPIO pins take **3.3 V at most**. Several parts can put 5 V on them:
 |---|---|---|
 | RCWL-1601 | Echo is 5 V when powered from 5 V | Power from 3.3 V (it is rated 3–5.5 V), or use a divider on Echo |
 | WPSE470 | The signal swings to its supply (4.7–15 V, so at least 5 V) | Divider: 10 kΩ in series, 20 kΩ to GND gives 3.3 V from 5 V. Measure first |
-| MCP4725 | Board pull-ups go to its VCC, which puts 5 V on SDA/SCL | Power from 3.3 V (output then 0–3.3 V) |
 | GY-521 | None: on-board regulator, pull-ups to 3.3 V | — |
 | VMA409 | Inputs only: 3.3 V counts as high | Remove the ENA/ENB jumpers so PWM takes effect |
 
@@ -321,7 +316,7 @@ These lines are in `/boot/firmware/config.txt` (added on 1 December 2026; see `P
 
 | Line | Enables | Needed for |
 |---|---|---|
-| `dtparam=i2c_arm=on` | I2C bus 1, `/dev/i2c-1` | MCP4725, MPU6050 |
+| `dtparam=i2c_arm=on` | I2C bus 1, `/dev/i2c-1` | MPU6050 |
 | `dtoverlay=dht11,gpiopin=4` | Kernel DHT driver | DHT-22 (it can also be loaded until the next reboot with `sudo dtoverlay dht11 gpiopin=4`) |
 | `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4` | Hardware PWM on GPIO12/13 | Pumps |
 
@@ -348,7 +343,7 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
   needs both the ultrasonic level and the flow reading: if either is stale, the output goes to 0 % and the status line
   names the missing one. If the pump is at its limit and still short of the flow setpoint, the level loop's integral is
   held (anti-windup across both loops).
-- **Output to** (Control page): Simulation only (nothing real moves), Pump A or DAC. The simulated tank always runs
+- **Output to** (Control page): Simulation only (nothing real moves) or Pump A. The simulated tank always runs
   too. When Pump A is selected, Pump B follows the Pump B slider: 50–100 % (on the 7 V supply a pump stalls below
   about 50 %, so 50 %, standing still, is also the default), or with **Random** on, a new whole-percent value every 10 s, at least 10 points from the
   last; the slider follows it and is locked until Random is turned off.
@@ -364,12 +359,11 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
   begin to turn on the 7 V supply (about 2.5 V average): an **estimate**, `PUMP_START` in `control.rs`. In Auto the PID
   then never winds up through a band that moves no water, and at the minimum the pump stands still. It applies in Auto
   only: Manual and the safe "no reading" output still go to 0 %. Measure where pump A really starts (Manual, raise
-  Output) and set the minimum just below it; lower it for the DAC. The Reset button restores 50 %. The simulated
+  Output) and set the minimum just below it. The Reset button restores 50 %. The simulated
   tank's pumps stall below 50 % too, so the simulator behaves like the rig.
 - **Safety**: outputs start at 0 % and return to 0 % when deselected. If the program ends, crashes or is killed,
   the service runs `ui --safe-outputs`. A panic in any thread switches the outputs off and restarts the program. The
-  MCP4725's power-up value is stored as 0 V the first time it is found (the factory default is half scale). The e-stop
-  stays the only real protection: it must cut pump power in hardware.
+  e-stop stays the only real protection: it must cut pump power in hardware.
 
 ## 6. Not done yet (next steps)
 

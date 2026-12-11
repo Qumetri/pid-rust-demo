@@ -87,8 +87,7 @@ pub const PUMP_START: f64 = 0.5;
 /// The starting "Output min" (Tuning page): just where the pump starts, so
 /// in Auto the PID never winds up through a band that moves no water, yet
 /// the pump can still stand still at the minimum. Manual and the safe
-/// "no reading" output still go down to 0 %. Lower it on the Tuning page
-/// for the DAC.
+/// "no reading" output still go down to 0 %.
 pub const OUTPUT_MIN: f64 = PUMP_START;
 
 /// Pump B's lowest setting, and its default: the point where it starts, so

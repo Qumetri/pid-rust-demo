@@ -47,7 +47,7 @@ flowchart LR
     sensors -->|latest values| SB[(SensorBoard)]
     SB -->|chosen input| CL[Control thread<br/>PID at 20 Hz]
     SIM[Simulated tank] <--> CL
-    CL -->|PWM / I2C| OUT[Pump A, Pump B, DAC]
+    CL -->|PWM| OUT[Pump A, Pump B]
     CL -->|state| OB[(OutputBoard)]
     CL -->|samples| H[(History)]
     UI[UI thread<br/>touchscreen] -->|settings| CL
@@ -64,7 +64,7 @@ for drawing, and only the UI thread touches the screen.
 
 | Page | What it does |
 |---|---|
-| **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, **pump B** (the disturbance: 50–100 % by hand, or **Random**: a new value every 10 s), and the choice of input (simulated tank, ultrasonic level, flow, or a **cascade**: level loop → flow loop → pump, simulated or real) and output (simulation only, pump A, DAC) |
+| **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, **pump B** (the disturbance: 50–100 % by hand, or **Random**: a new value every 10 s), and the choice of input (simulated tank, ultrasonic level, flow, or a **cascade**: level loop → flow loop → pump, simulated or real) and output (simulation only, pump A) |
 | **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits. With a cascade input, also the inner flow loop's gains and the maximum flow |
 | **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet). **Current / Suggested** switches between today's wiring and the suggested plan with an external sensor port |
 | **Stats** | CPU (with a 60 s graph), memory, SD card, Ethernet/Wi-Fi, and power: under-voltage, throttling, core voltage, supply limits. It samples once a second, **only while the page is open** |
@@ -146,7 +146,7 @@ Start at the top. Each file builds on the ones before it.
 | `src/sensors/ultrasonic.rs` | Timing an echo with GPIO events | external crates, `#[cfg(...)]` for Linux-only code |
 | `src/sensors/flow.rs`, `mpu6050.rs` | Pulse counting, an I2C device | integer wrap-around, byte decoding |
 | `src/hw/i2c.rs`, `pwm.rs` | Talking to Linux hardware | `unsafe` (one small block), `Drop` as a destructor |
-| `src/outputs/` | Pumps and DAC | trait objects, `let ... else`, safe shutdown |
+| `src/outputs/` | Pumps | trait objects, `let ... else`, safe shutdown |
 | `src/stats.rs` | System statistics | parsing text, `HashMap`, running helper programs |
 | `src/bin/ui/window.slint` | The screen layout | Slint markup: properties, callbacks, layouts, repeaters |
 | `src/bin/ui/main.rs` | Start-up of the touchscreen program | creating the window, closures, `Arc::clone`, timers |

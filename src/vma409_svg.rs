@@ -36,7 +36,7 @@ pub enum Block {
     /// The blue 3-screw power terminal.
     Power,
     MotorB,
-    /// The black 6-pin signal header.
+    /// The black signal header (ENA, IN1–IN4, ENB) and its GND pin.
     Header,
 }
 
@@ -90,8 +90,8 @@ pub const SCREWS: [Terminal; 7] = [
         "GND",
         Power,
         Ground,
-        "Pump supply − and Pi GND, pin 34",
-        Some(34),
+        "Pump supply − (same ground as header GND)",
+        None,
     ),
     t(
         "5V",
@@ -105,7 +105,9 @@ pub const SCREWS: [Terminal; 7] = [
 ];
 
 /// The signal header, drawn down the board's right edge in this order.
-pub const HEADER_PINS: [Terminal; 6] = [
+/// Its GND pin is the same ground as the blue GND screw; the Pi's ground
+/// wire goes here, next to the signal wires, and IN2/IN4 link to it.
+pub const HEADER_PINS: [Terminal; 7] = [
     t(
         "ENA",
         Header,
@@ -120,15 +122,22 @@ pub const HEADER_PINS: [Terminal; 6] = [
         "Pi 3.3 V, pin 17 (one wire to IN1 and IN3)",
         Some(17),
     ),
-    t("IN2", Header, Ground, "GND (the board's header GND)", None),
+    t("IN2", Header, Ground, "Link to the header GND below", None),
     t("IN3", Header, High, "Pi 3.3 V, pin 17", Some(17)),
-    t("IN4", Header, Ground, "GND (the board's header GND)", None),
+    t("IN4", Header, Ground, "Link to the header GND below", None),
     t(
         "ENB",
         Header,
         Pwm,
         "Pi GPIO13, pin 33: pump B speed",
         Some(33),
+    ),
+    t(
+        "GND",
+        Header,
+        Ground,
+        "Pi GND, pin 34 (shared ground; IN2, IN4 too)",
+        Some(34),
     ),
 ];
 
@@ -188,7 +197,9 @@ fn screw_y(index: usize) -> f64 {
 /// The header pins sit opposite the power block, centred on the board.
 fn header_y(index: usize) -> f64 {
     let middle = (screw_y(0) + screw_y(SCREWS.len() - 1)) / 2.0;
-    middle + (index as f64 - 2.5) * ROW
+    // Centre the column of pins on the middle of the screw column.
+    let half = (HEADER_PINS.len() - 1) as f64 / 2.0;
+    middle + (index as f64 - half) * ROW
 }
 
 /// One terminal: the pad on the board edge, its coloured name box, and
