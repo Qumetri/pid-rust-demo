@@ -521,8 +521,12 @@ measuring jug, note "Pulses" again and divide the difference by the litres.
 
 A **relay auto-tune** on the Tuning page (`src/autotune.rs`, wired in `control.rs`, saved by `saved_tuning.rs`): the
 output toggles between the output limits around the setpoint, the oscillation's period and size give Ku and Tu, and the
-Tyreus–Luyben rule suggests gains for the selected mode. Results are applied only on **Apply and save** and saved per
-input in `~/.config/pid-ui/tuning.txt`. Single loops only; the cascade would need its inner loop tuned first, then
+Tyreus–Luyben rule suggests gains for the selected mode. Since the same day it also **checks** the gains on the
+running loop (softening them up to three times if the value or output still swings), hands over without a jump, and
+keeps them running: **Keep and save** or **Undo**. **Save gains** stores hand-set gains. Tested on the rig (IO-MAP §5):
+smooth at 250 ml/min PI and 300 ml/min PID; flow setpoints of about 200–330 ml/min suit pump A. Saved per input in
+`~/.config/pid-ui/tuning.txt`. The e-stop now keeps every setting (only the output goes to "Simulation only") and its
+warning keeps moving until Continue is tapped. Single loops only; the cascade would need its inner loop tuned first, then
 the outer loop with the relay on the flow setpoint (not done). Ki and Kd now show 3 decimals. To try on the rig:
 input **Flow rate**, output **Pump A**, Auto, setpoint about 250 ml/min, Tuning page → Start auto-tune.
 

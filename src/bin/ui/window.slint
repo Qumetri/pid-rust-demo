@@ -424,14 +424,16 @@ export component MainWindow inherits Window {
     in-out property <float> inner-ki;
     in-out property <float> max-flow: 10;
     // Auto-tune (Tuning page, control.rs and autotune.rs). State: 0 idle,
-    // 1 running, 2 finished (gains waiting for Apply), 3 failed or
-    // stopped. Rust keeps both up to date.
+    // 1 running, 2 finished (the checked gains are running; Keep or
+    // Undo), 3 failed or stopped. Rust keeps both up to date.
     in property <int> autotune-state: 0;
     in property <string> autotune-text;
     callback autotune-start();
     callback autotune-stop();
-    callback autotune-apply();
-    callback autotune-discard();
+    callback autotune-keep();
+    callback autotune-undo();
+    // Save the gains on the page for the current input (set by hand).
+    callback save-gains();
     callback settings-changed();
     callback sensor-toggled(int, bool);
     // Fired when a tab is tapped, so Rust can start or stop the stats.
@@ -866,7 +868,7 @@ export component MainWindow inherits Window {
                 Text {
                     text: root.cascade
                         ? "Works on one loop: pick an input other than a cascade on the Control page."
-                        : "Switches the output between Minimum and Maximum each time the value crosses the setpoint, measures the swing, and suggests gains for the mode above. Runs in Auto, around the current setpoint: put it where the loop normally works.";
+                        : "Step 1 switches the output between Minimum and Maximum each time the value crosses the setpoint and works out gains for the mode above. Step 2 runs the loop with them and watches the graph; if it still swings, the gains are softened. Runs in Auto, around the current setpoint: put it where the loop normally works.";
                     font-size: Theme.t-small;
                     color: Theme.muted;
                     wrap: word-wrap;
@@ -874,9 +876,13 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
-                    if root.autotune-state != 1: Chip {
+                    if root.autotune-state != 1 && root.autotune-state != 2: Chip {
                         text: "Start auto-tune";
                         clicked => { root.autotune-start(); }
+                    }
+                    if root.autotune-state != 1 && root.autotune-state != 2: Chip {
+                        text: "Save gains";
+                        clicked => { root.save-gains(); }
                     }
                     if root.autotune-state == 1: Chip {
                         text: "Stop";
@@ -885,13 +891,13 @@ export component MainWindow inherits Window {
                         clicked => { root.autotune-stop(); }
                     }
                     if root.autotune-state == 2: Chip {
-                        text: "Apply and save";
+                        text: "Keep and save";
                         on: true;
-                        clicked => { root.autotune-apply(); }
+                        clicked => { root.autotune-keep(); }
                     }
                     if root.autotune-state == 2: Chip {
-                        text: "Discard";
-                        clicked => { root.autotune-discard(); }
+                        text: "Undo";
+                        clicked => { root.autotune-undo(); }
                     }
                 }
                 if root.autotune-text != "": Text {

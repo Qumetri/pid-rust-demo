@@ -65,7 +65,7 @@ for drawing, and only the UI thread touches the screen.
 | Page | What it does |
 |---|---|
 | **Control** | Live plot of measured value, setpoint and output. Auto/manual (bumpless), setpoint (scaled to the chosen input), output by hand, **pump B** (the disturbance: 50–100 % by hand, or **Random**: a new value every 10 s), and the choice of input (simulated tank, ultrasonic level, flow, or a **cascade**: level loop → flow loop → pump, simulated or real) and output (simulation only, pump A) |
-| **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits, and **auto-tune** (a relay test that suggests the gains; Apply saves them per input in `~/.config/pid-ui/tuning.txt`). With a cascade input, also the inner flow loop's gains and the maximum flow |
+| **Tuning** | Mode, gains, normal or inverted action, anti-windup on/off, derivative filter, output limits, **auto-tune** (a relay test that works out the gains, then checks them on the running loop and softens them if it still swings) and **Save gains** (per input, in `~/.config/pid-ui/tuning.txt`). With a cascade input, also the inner flow loop's gains and the maximum flow |
 | **Sensors** | One card per sensor and output: wiring, status, live values, on/off switch for sensors. At the bottom, the **pin map**: the 40-pin header with every pin's job. Tap a card, a filter button or **Pin map** to jump there with that part's pins lit; ringed pins are planned (no code yet). **Current / Suggested** switches between today's wiring and the suggested plan with an external sensor port |
 | **Stats** | CPU (with a 60 s graph), memory, SD card, Ethernet/Wi-Fi, and power: under-voltage, throttling, core voltage, supply limits. It samples once a second, **only while the page is open** |
 
@@ -78,8 +78,9 @@ hardware PWM pins and that the drivers use the pins in the table.
 
 Safety: in auto, losing the input sets the output to 0 % and the plot shows a gap. Real outputs start and end at 0 %.
 The e-stop must still cut pump power in hardware. Its second contact (GPIO22) lets the program see it: pressing it
-switches every real output off at once, moves the controller to the simulation and covers the screen with a hazard-tape
-warning until the button is released and **Continue in simulation** is tapped (F12 on a computer; `src/estop.rs`).
+switches every real output off at once, sets the output to "Simulation only" (the input, setpoint, gains and every other
+setting are kept) and covers the screen with a moving hazard-tape warning until the button is released and **Continue**
+is tapped (F12 on a computer; `src/estop.rs`). Afterwards **Switch to real rig** (Auto) brings pump A back.
 
 ## Running on a PC (Mac, Windows, Linux)
 

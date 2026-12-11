@@ -1,11 +1,11 @@
 //! The control side: the settings the screen can change, the samples the
 //! plot shows, and the control loop that runs in its own thread.
 
-use pid_rust_demo::autotune::{self, Progress, RelayTuner, Ultimate};
+use pid_rust_demo::autotune::{Session, SessionStep, Ultimate};
 use pid_rust_demo::cascade::{Cascade, InnerTuning};
 use pid_rust_demo::estop::EStop;
 use pid_rust_demo::outputs::{Output, OutputBoard, OutputId, Slot, OUTPUTS};
-use pid_rust_demo::pid::{Action, Gains, Mode, Options, Pid};
+use pid_rust_demo::pid::{Gains, Mode, Options, Pid};
 use pid_rust_demo::plant::{Plant, WaterTank};
 use pid_rust_demo::sensors::flow::ML_PER_LITRE;
 use pid_rust_demo::sensors::{
@@ -78,21 +78,35 @@ pub struct Shared {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AutotuneStatus {
     Idle,
-    /// The relay test is on; `cycles` full oscillations so far.
-    Running { cycles: usize, seconds: f64 },
-    /// Finished: the process's ultimate point and the gains suggested for
-    /// `mode` on `input`, waiting for Apply or Discard.
+    /// Step 1, the relay test: `cycles` full oscillations so far.
+    Relay { cycles: usize, seconds: f64 },
+    /// Step 2, checking the gains on the running loop: `seconds` of
+    /// `window`, after `softened` softenings.
+    Checking {
+        softened: usize,
+        seconds: f64,
+        window: f64,
+    },
+    /// Finished. The checked gains are already running (the control
+    /// thread keeps them until the page shows them, `on_page`); Keep saves
+    /// them, Undo goes back to `previous`.
     Done {
         result: Ultimate,
         mode: Mode,
         gains: Gains,
+        /// The D filter it ran with (raised in PD and PID), seconds.
+        d_filter_s: f64,
+        previous: Gains,
+        previous_d_filter_s: f64,
         input: Input,
+        softened: usize,
+        warning: Option<String>,
+        on_page: bool,
     },
     /// Did not start, or stopped early, with the reason.
     Failed(String),
-    /// The suggested gains were applied; the text says where they were
-    /// saved (or why saving failed).
-    Applied(String),
+    /// A line for the page: what was saved, or undone.
+    Note(String),
 }
 
 /// The type both threads hold.
@@ -155,11 +169,14 @@ fn autotune_band(input: Input) -> f64 {
     }
 }
 
-/// A running auto-tune: the relay test and what it was started for.
+/// A running auto-tune and what it was started for.
 struct Tuning {
-    tuner: RelayTuner,
+    session: Session,
     input: Input,
     mode: Mode,
+    /// The gains and D filter before the test, for Undo.
+    previous: Gains,
+    previous_d_filter_s: f64,
     seconds: f64,
 }
 
@@ -178,22 +195,30 @@ fn start_autotune(settings: &Settings, measurement: Option<f64>) -> Result<Tunin
         return Err("the output limits are too close together".into());
     }
     let scale = settings.input.pid_scale();
-    let sign = match settings.options.action {
-        Action::Normal => 1.0,
-        Action::Inverted => -1.0,
-    };
     Ok(Tuning {
-        tuner: RelayTuner::new(
+        session: Session::new(
             settings.setpoint / scale,
-            sign,
             autotune_band(settings.input) / scale,
+            settings.mode,
+            settings.options,
             settings.out_min,
             settings.out_max,
-        ),
+        )
+        .with_units(scale, settings.input.unit()),
         input: settings.input,
         mode: settings.mode,
+        previous: settings.gains,
+        previous_d_filter_s: settings.options.d_filter_s,
         seconds: 0.0,
     })
+}
+
+/// Are two sets of gains the same, give or take the screen's rounding?
+/// The sliders hold `f32`, so a value read back is not bit-for-bit the
+/// `f64` that was put there.
+fn same_gains(a: Gains, b: Gains) -> bool {
+    let close = |x: f64, y: f64| (x - y).abs() <= 1e-4 * x.abs().max(y.abs()).max(1e-3);
+    close(a.kp, b.kp) && close(a.ki, b.ki) && close(a.kd, b.kd)
 }
 
 /// The newest value of one sensor signal, or None if it is stale.
@@ -224,6 +249,11 @@ pub fn run_control_loop(
     let mut slots: Vec<Slot> = OUTPUTS.iter().map(|info| Slot::new(info.id)).collect();
     // The auto-tune, while one runs.
     let mut tuning: Option<Tuning> = None;
+    // Gains and D filter the auto-tune finished with, kept until the
+    // screen's settings show them (a moment later), so the loop does not
+    // fall back to the old ones in between. Counts down in steps; gives up
+    // after 2 s.
+    let mut hold_gains: Option<(Gains, f64, u32)> = None;
 
     loop {
         // Take a copy of the settings. Settings is `Copy`, so reading the
@@ -240,8 +270,21 @@ pub fn run_control_loop(
             )
         };
         controller.set_mode(settings.mode);
-        controller.set_gains(settings.gains);
-        controller.set_options(settings.options);
+        // The auto-tune's gains until the settings catch up (above).
+        let mut options = settings.options;
+        let gains = match hold_gains {
+            Some((held, d_filter_s, steps)) if steps > 0 && !same_gains(held, settings.gains) => {
+                hold_gains = Some((held, d_filter_s, steps - 1));
+                options.d_filter_s = d_filter_s;
+                held
+            }
+            _ => {
+                hold_gains = None;
+                settings.gains
+            }
+        };
+        controller.set_gains(gains);
+        controller.set_options(options);
         controller.set_limits(settings.out_min, settings.out_max);
         cascade.configure(
             settings.mode,
@@ -293,62 +336,113 @@ pub fn run_control_loop(
             }
             _ => {}
         }
+        let stopped = estop.is_stopped();
         if let Some(running) = tuning.as_mut() {
             // Anything that changes what is being tuned ends the test.
-            let abort = if !settings.auto {
+            let abort = if stopped {
+                Some("e-stop pressed".to_string())
+            } else if !settings.auto {
                 Some("switched to Manual".to_string())
             } else if settings.input != running.input {
                 Some("the input changed".to_string())
+            } else if settings.mode != running.mode {
+                Some("the mode changed".to_string())
             } else if measurement.is_none() {
                 Some(format!("{}: lost the reading", running.input.label()))
             } else {
                 None
             };
             let scale = running.input.pid_scale();
-            // `abort` is Some whenever the measurement is missing, so the
-            // last arm is only a fallback.
-            let progress = match (abort, measurement) {
-                (Some(reason), _) => Progress::Failed(reason),
+            let step = match (abort, measurement) {
                 (None, Some(value)) => {
                     running.seconds += DT;
-                    running.tuner.step(value / scale, DT)
+                    running.session.step(value / scale, DT)
                 }
-                (None, None) => Progress::Failed("no reading".into()),
+                (Some(reason), _) => SessionStep::Failed(reason),
+                // `abort` is Some whenever the measurement is missing.
+                (None, None) => SessionStep::Failed("no reading".into()),
             };
-            match progress {
-                Progress::Running { output, cycles } => {
+            match step {
+                SessionStep::Relay { output, cycles } => {
                     autotune_output = Some(output);
-                    new_status = Some(AutotuneStatus::Running {
+                    new_status = Some(AutotuneStatus::Relay {
                         cycles,
                         seconds: running.seconds,
                     });
                 }
-                Progress::Done(result) => {
-                    new_status = Some(AutotuneStatus::Done {
-                        result,
-                        mode: running.mode,
-                        gains: autotune::suggest(running.mode, result),
-                        input: running.input,
+                SessionStep::Checking {
+                    output,
+                    softened,
+                    seconds,
+                    window,
+                } => {
+                    autotune_output = Some(output);
+                    new_status = Some(AutotuneStatus::Checking {
+                        softened,
+                        seconds,
+                        window,
                     });
                 }
-                Progress::Failed(reason) => new_status = Some(AutotuneStatus::Failed(reason)),
+                SessionStep::Done(outcome) => {
+                    // Hand over without a jump: the loop's PID takes the
+                    // checked gains and the check's integral, so its next
+                    // output follows on from the check's last one.
+                    controller.set_gains(outcome.gains);
+                    controller.set_options(Options {
+                        d_filter_s: outcome.d_filter_s,
+                        ..settings.options
+                    });
+                    controller.set_integral(outcome.integral);
+                    hold_gains = Some((outcome.gains, outcome.d_filter_s, (2.0 / DT) as u32));
+                    new_status = Some(AutotuneStatus::Done {
+                        result: outcome.result,
+                        mode: running.mode,
+                        gains: outcome.gains,
+                        d_filter_s: outcome.d_filter_s,
+                        previous: running.previous,
+                        previous_d_filter_s: running.previous_d_filter_s,
+                        input: running.input,
+                        softened: outcome.softened,
+                        warning: outcome.warning,
+                        on_page: false,
+                    });
+                }
+                SessionStep::Failed(reason) => {
+                    new_status = Some(AutotuneStatus::Failed(reason));
+                    // The PID takes over from the last output, bumpless.
+                    if let Some(value) = measurement {
+                        let last = shared.lock().unwrap().history.back().map_or(0.0, |s| s.output);
+                        controller.track(settings.setpoint / scale, value / scale, last);
+                    }
+                }
             }
             if autotune_output.is_none() {
-                // The test is over: the PID takes over from where the
-                // output is now, without a jump (bumpless).
                 tuning = None;
-                if let Some(value) = measurement {
-                    let last = shared.lock().unwrap().history.back().map_or(0.0, |s| s.output);
-                    controller.track(settings.setpoint / scale, value / scale, last);
-                }
             }
         }
         if let Some(status) = new_status {
             shared.lock().unwrap().autotune = status;
         }
 
+        // While the e-stop is pressed on a real input, the output is held
+        // at 0 % (the pumps are off anyway) and the controllers follow it,
+        // as in Manual. So nothing winds up meanwhile, and after the
+        // e-stop the loop carries on from 0 % with every setting as it
+        // was. A simulated input keeps running: it moves nothing real.
+        let estop_hold = stopped && !settings.input.is_simulated();
+
         let output = if let Some(relay) = autotune_output {
             relay
+        } else if estop_hold {
+            let scale = settings.input.pid_scale();
+            match (is_cascade, measurement, flow) {
+                (true, Some(level), Some(flow)) => cascade.track(settings.setpoint, level, flow, SAFE_OUTPUT),
+                (false, Some(value), _) => {
+                    controller.track(settings.setpoint / scale, value / scale, SAFE_OUTPUT)
+                }
+                _ => {}
+            }
+            SAFE_OUTPUT
         } else if is_cascade {
             // `zip` gives Some((level, flow)) only when both are there:
             // the cascade needs both readings.
@@ -381,10 +475,9 @@ pub fn run_control_loop(
         // Real outputs. Pump B (the disturbance) only runs together with
         // pump A, i.e. when the real pump rig is being controlled. While
         // the e-stop is pressed every real output is off, whatever the
-        // settings say (the screen also switches to the simulation, but
-        // this check does not wait for it).
+        // settings say (the screen also sets the output to "Simulation
+        // only", but this check does not wait for it).
         let pump_rig = settings.output == Output::Device(OutputId::PumpA);
-        let stopped = estop.is_stopped();
         {
             let mut states = output_board.lock().unwrap();
             for slot in &mut slots {
@@ -820,10 +913,11 @@ mod tests {
         }
     }
 
-    /// The whole auto-tune on pump A's measured flow curve, with the
-    /// once-a-second reading and the output limits 50-100 %: it must
-    /// finish, suggest gains that fit the Tuning page's sliders, and those
-    /// PI gains must then hold the setpoint.
+    /// The whole auto-tune (relay and check) on pump A's measured flow
+    /// curve, with the once-a-second reading and the output limits
+    /// 50-100 %: it must finish with gains that fit the Tuning page's
+    /// sliders, hand over to the loop's PID without a jump, and hold the
+    /// setpoint.
     #[test]
     fn autotune_on_the_measured_pump_gives_working_gains() {
         let settings = Settings {
@@ -834,30 +928,41 @@ mod tests {
         let mut tuning = start_autotune(&settings, Some(0.0)).unwrap();
         let mut rig = FlowRig::new();
         let mut flow = 0.0;
-        let result = loop {
-            match tuning.tuner.step(flow / scale, DT) {
-                Progress::Running { output, .. } => flow = rig.step(output),
-                Progress::Done(result) => break result,
-                Progress::Failed(reason) => panic!("{reason}"),
+        let mut last_output = 0.0;
+        let outcome = loop {
+            match tuning.session.step(flow / scale, DT) {
+                SessionStep::Relay { output, .. } | SessionStep::Checking { output, .. } => {
+                    last_output = output;
+                    flow = rig.step(output);
+                }
+                SessionStep::Done(outcome) => break outcome,
+                SessionStep::Failed(reason) => panic!("{reason}"),
             }
         };
-        let gains = autotune::suggest(Mode::Pi, result);
+        let gains = outcome.gains;
         // The sliders go to Kp 1 and Ki 0.5.
-        assert!(gains.kp < 1.0 && gains.ki < 0.5, "{result:?} {gains:?}");
+        assert!(gains.kp < 1.0 && gains.ki < 0.5, "{outcome:?}");
 
+        // The control loop takes over the way run_control_loop does: the
+        // checked gains and the check's integral. Its first output must
+        // follow on from the check's last one.
         let tuned = Settings { gains, ..settings };
         let mut pid = Pid::new(Mode::Pi, gains, OUTPUT_MIN, 1.0);
+        pid.set_integral(outcome.integral);
         let mut last_minute = Vec::new();
-        for step in 0..(180.0 / DT) as usize {
+        for step in 0..(120.0 / DT) as usize {
             let output = single_loop_step(&mut pid, &tuned, Some(flow), true);
+            if step == 0 {
+                assert!((output - last_output).abs() < 0.05, "{last_output} -> {output}");
+            }
             flow = rig.step(output);
-            if step as f64 * DT >= 120.0 {
+            if step as f64 * DT >= 60.0 {
                 last_minute.push(flow);
             }
         }
         // The reading moves in whole-second counts, so judge the average
         // over the last minute.
         let average = last_minute.iter().sum::<f64>() / last_minute.len() as f64;
-        assert!((average - 250.0).abs() < 5.0, "{result:?} {gains:?}: {average}");
+        assert!((average - 250.0).abs() < 5.0, "{outcome:?}: {average}");
     }
 }

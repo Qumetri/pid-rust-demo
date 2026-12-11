@@ -5,11 +5,10 @@
 // The look: yellow and black hazard tape running along the top and the
 // bottom edge (in opposite directions), and a pulsing warning triangle.
 //
-// It moves with `animation-tick()`, the time since the program started.
-// While the button is still pressed the time runs; once it is released
-// `t` stays 0, so the picture stands still (and nothing is redrawn) while
-// the warning waits to be dismissed. Motion is positions and transforms
-// only: cheap for femtovg on the Pi's GPU.
+// It moves with `animation-tick()`, the time since the program started,
+// for as long as the warning is on screen: pressed or released, until
+// "Continue" is tapped. Motion is positions and transforms only: cheap
+// for femtovg on the Pi's GPU.
 
 import { Theme } from "theme.slint";
 
@@ -64,10 +63,10 @@ component Tape inherits Rectangle {
 export component EStopOverlay inherits Rectangle {
     // True while the button is held; false once released.
     in property <bool> pressed: true;
-    // "Continue in simulation" was tapped.
+    // "Continue" was tapped.
     callback dismiss();
 
-    property <float> t: root.pressed ? animation-tick() / 1s : 0;
+    property <float> t: animation-tick() / 1s;
     property <length> tape: 44px;
     // The screen is 360 x 640: the sign sits a little above the middle.
     property <length> sign-y: 150px;
@@ -109,7 +108,7 @@ export component EStopOverlay inherits Rectangle {
             horizontal-alignment: center;
         }
         Text {
-            text: "All outputs are off. The controller switched to the simulation.";
+            text: "All outputs are off and Output is set to Simulation only. Every setting is kept.";
             font-size: Theme.t-head;
             color: #ffffff;
             wrap: word-wrap;
@@ -129,7 +128,7 @@ export component EStopOverlay inherits Rectangle {
             border-radius: 26px;
             background: continue-touch.pressed ? #ffe066 : #ffcc00;
             Text {
-                text: "Continue in simulation";
+                text: "Continue";
                 font-size: Theme.t-head;
                 font-weight: 700;
                 color: #141414;

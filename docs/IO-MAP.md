@@ -56,7 +56,7 @@ it must correct.
 | GY-521 (MPU6050) | input | Monitoring only until its role is decided: pump vibration, rig tilt | driver (I2C on) |
 | Pump A on VMA409 channel A | output | **Controller output**: fills the tank | driver (PWM on) |
 | Pump B on VMA409 channel B | output | **Disturbance**: drains the tank, 50–100 % by hand or random every 10 s, to show load rejection | driver (PWM on) |
-| E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it: real outputs off, switch to the simulation, warning on screen | yes |
+| E-stop | safety | Cuts pump power **in hardware**. A second contact lets the software see it: real outputs off, output set to "Simulation only" (settings kept), warning on screen | yes |
 | 5 panel buttons (Reset, Settings, Kp, Ki, Kd) | input | Settings changes page; Kp/Ki/Kd open that gain for the keypad; Reset cancels typing or restores the starting tuning | driver (`src/buttons.rs`, `src/bin/ui/panel.rs`), untested on the real buttons |
 | 3×4 keypad (0–9, `*`, `#`) | input | Number entry for setpoint, gains and limits, alongside the sliders | driver (`src/keypad.rs`), untested on the real keypad |
 | Fan 5 V | output | Enclosure cooling: always on from 5 V, or switched by a transistor from the DHT-22 temperature | planned |
@@ -140,8 +140,11 @@ computer, F1–F5 stand for the five buttons, left to right.
 **E-stop sense (GPIO22, pin 15):** a **normally closed** contact on the e-stop, from GPIO22 to GND (pin 14 is next to
 it). Released, the contact is closed and the line reads low; pressed, it opens and the pull-up takes it high. A broken
 wire therefore also reads as pressed. The main contact still cuts VMS in hardware; this one only tells the program,
-which then switches every real output off within one control step (50 ms), selects the simulation and the "Simulation
-only" output, and shows the warning until the button is released and the warning dismissed. The program arms the
+which then switches every real output off within one control step (50 ms), selects the "Simulation only" output, and
+shows the warning (moving until it is dismissed) until the button is released and **Continue** is tapped. Since
+11 December 2026 the input, setpoint, gains and other settings stay as they were (before, the input switched to its
+simulated version, which moved the setpoint); with a real input the output is held at 0 % and the controller follows
+it, so nothing winds up. **Switch to real rig** (Auto) then brings pump A back. The program arms the
 sense only after the line has read closed once, so a rig without this contact shows no false alarm: the Sensors page's
 **E-stop** card then says "Not wired". Press is accepted after 20 ms, release after 300 ms. On a computer, F12 stands
 in for the button. (`src/estop.rs`; for an NO contact, change `CONTACT` there, at the cost of a broken wire going
@@ -375,16 +378,32 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
   Output) and set the minimum just below it. The Reset button restores 50 %. The simulated
   tank's pumps stall below 50 % too, so the simulator behaves like the rig.
 - **Auto-tune** (Tuning page, since 11 December 2026; `src/autotune.rs`): in Auto, with any single-loop input (not a
-  cascade), **Start auto-tune** replaces the PID with a relay: the output jumps between *Minimum* and *Maximum* each
-  time the value crosses the setpoint (with a dead band: 15 ml/min for flow, 1 % of the range for a level). After two
-  warm-up swings it averages three steady ones (period within 30 %) for the ultimate period Tu and the ultimate gain
-  Ku = 4d / (π √(a² − ε²)), then suggests gains for the selected mode by the Tyreus–Luyben rule (PI: Kp = Ku/3.2,
-  Ti = 2.2 Tu; PID: Kp = Ku/2.2, Ti = 2.2 Tu, Td = Tu/6.3). **Apply and save** puts them on the page and writes them to
-  `~/.config/pid-ui/tuning.txt`, one line per input; choosing that input (or restarting with it) loads them again, and
-  Reset goes back to them. Delete the file to return to the built-in gains. The test stops by itself on Manual, a
-  change of input, a lost reading, no crossing for 3 min, or 10 min in all. Put the setpoint where the loop normally
-  works and the limits where the pump is safe: the output only ever uses those two values. On a model of pump A
-  (the measured curve, a once-a-second reading) it finds Tu about 2 s and suggests PI Kp 0.25, Ki 0.056.
+  cascade), **Start auto-tune** runs two steps.
+  1. **Relay test.** The output jumps between *Minimum* and *Maximum* each time the value crosses the setpoint (dead
+     band: 15 ml/min for flow, 1 % of the range for a level). After two warm-up swings it averages three steady ones
+     (periods within 30 %) for the ultimate period Tu and gain Ku = 4d / (π √(a² − ε²)), and works out gains for the
+     selected mode by Tyreus–Luyben (PI: Kp = Ku/3.2, Ti = 2.2 Tu; PID: Kp = Ku/2.2, Ti = 2.2 Tu, Td = Tu/6.3). In PD
+     and PID it also raises the *D filter* to Tu/3, since the flow reading's once-a-second steps otherwise kick the D
+     term.
+  2. **Check on the graph.** The loop runs with those gains for at least 30 s (or 10 Tu), starting from the relay's
+     average output. After the first third it judges the rest: the value must stay within 1.5 × the dead band (half
+     peak to peak), sit on the setpoint (PI, PID), and the output must move less than 20 %. If not, all gains are
+     multiplied by 0.7 and it checks again, up to three times.
+
+  The checked gains then go straight on the page and keep running, and the loop's PID takes over the check's integral,
+  so nothing jumps. **Keep and save** writes them to `~/.config/pid-ui/tuning.txt` (one line per input; choosing that
+  input or restarting with it loads them, Reset goes back to them); **Undo** brings back the gains and D filter from
+  before. **Save gains** saves whatever the page shows, for gains set by hand. The test stops on the e-stop, Manual,
+  a new input or mode, a lost reading, or 10 min in all; and if the value stops crossing the setpoint: 3 min for the
+  first crossings, then 4 of its own half-swings (at least 20 s). It then says where the value stayed, in the input's
+  units.
+
+  **Runs on the rig, 11 December 2026** (flow rate, pump A, limits 50–100 %): at 250 ml/min PI, about 45 s, Kp 0.14,
+  Ki 0.033, no softening, afterwards 246–253 ml/min (one pulse either side) with the output at 68–71 %; at 300 ml/min
+  PID, about 110 s, softened twice, afterwards 296–311 ml/min, output 82–84 %; the output never stepped by more than
+  1 % at the hand-over. At 180 ml/min it once got stuck (at 50 % the warm pump gave 181 ml/min) and once tuned but
+  then sat at the 50 % minimum with the pump sputtering. **Flow setpoints of about 200–330 ml/min** are inside what
+  pump A can reach from both sides.
 - **Safety**: outputs start at 0 % and return to 0 % when deselected. If the program ends, crashes or is killed,
   the service runs `ui --safe-outputs`. A panic in any thread switches the outputs off and restarts the program. The
   e-stop stays the only real protection: it must cut pump power in hardware.

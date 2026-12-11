@@ -28,7 +28,7 @@
 //!                  Reset)
 //!   stats_page.rs  the Stats page and its thread
 //!   pump_b.rs      the Random button for pump B
-//!   estop.rs       the e-stop: warning on screen, switch to simulation
+//!   estop.rs       the e-stop: warning on screen, output to simulation
 //!                  (estop.slint draws the warning)
 //!   saved_tuning.rs  gains saved by the auto-tune (~/.config/pid-ui)
 //!
@@ -161,15 +161,11 @@ fn main() -> Result<(), slint::PlatformError> {
     show_starting_values(&window, &initial, &inputs, &output_choices);
     connect_pin_map(&window);
     connect_real_switch(&window, inputs.clone(), output_choices.clone());
-    let estop_watch = estop::Watch::new(
-        Arc::clone(&estop_state),
-        inputs.clone(),
-        output_choices.clone(),
-    );
+    let estop_watch = estop::Watch::new(Arc::clone(&estop_state), output_choices.clone());
     let estop_test = Arc::clone(&estop_state);
     window.on_estop_test(move || estop_test.toggle_test());
+    connect_autotune(&window, &shared, inputs.clone());
     connect_settings(&window, &shared, inputs, output_choices);
-    connect_autotune(&window, &shared);
     // Kept until the end of `main`, like the screen timer below.
     let _pump_b_timer = pump_b::connect(&window);
     connect_sensor_switches(&window, &board);
@@ -278,7 +274,7 @@ fn show_starting_values(
     window.set_pv_max(initial.input.max() as f32);
     window.set_pv_decimals(initial.input.decimals() as i32);
     window.set_cascade(matches!(initial.input, Input::Cascade { .. }));
-    window.set_input_simulated(initial.input.is_simulated());
+    window.set_input_simulated(!is_live(initial.input, initial.output));
     let names: Vec<SharedString> = output_choices.iter().map(|o| o.label().into()).collect();
     window.set_output_names(ModelRc::new(VecModel::from(names)));
 }
@@ -381,18 +377,11 @@ fn connect_real_switch(window: &MainWindow, inputs: Vec<Input>, output_choices: 
             .get(window.get_input_index() as usize)
             .copied()
             .unwrap_or(Input::SimulatedTank);
-        let next = current.counterpart();
-
         let current_output = output_choices
             .get(window.get_output_index() as usize)
             .copied()
             .unwrap_or(Output::SimulationOnly);
-        let next_output = match (next.is_simulated(), current_output) {
-            (true, _) => Output::SimulationOnly,
-            // A real output is already chosen: keep it.
-            (false, Output::Device(_)) => current_output,
-            (false, Output::SimulationOnly) => Output::Device(OutputId::PumpA),
-        };
+        let (next, next_output) = real_sim_flip(current, current_output);
 
         // Select both in the drop-downs, then apply them the same way a
         // change in a drop-down does.
@@ -404,6 +393,34 @@ fn connect_real_switch(window: &MainWindow, inputs: Vec<Input>, output_choices: 
         }
         window.invoke_settings_changed();
     });
+}
+
+/// What the Auto button switches to. "Live" means a real input driving a
+/// real output. Going live keeps a real input as it is (after an e-stop
+/// the input stays real and only the output went to the simulation) and
+/// picks Pump A unless a real output is already chosen. Going back to the
+/// simulation picks the simulated version of the input and "simulation
+/// only".
+fn real_sim_flip(input: Input, output: Output) -> (Input, Output) {
+    if is_live(input, output) {
+        (input.counterpart(), Output::SimulationOnly)
+    } else {
+        let input = if input.is_simulated() {
+            input.counterpart()
+        } else {
+            input
+        };
+        let output = match output {
+            Output::Device(_) => output,
+            Output::SimulationOnly => Output::Device(OutputId::PumpA),
+        };
+        (input, output)
+    }
+}
+
+/// A real input driving a real output: the rig is running for real.
+fn is_live(input: Input, output: Output) -> bool {
+    !input.is_simulated() && output != Output::SimulationOnly
 }
 
 fn connect_settings(
@@ -436,7 +453,7 @@ fn connect_settings(
             .unwrap_or(Output::SimulationOnly);
 
         // Labels the Auto button: "Switch to real rig" or "to simulation".
-        window.set_input_simulated(input.is_simulated());
+        window.set_input_simulated(!is_live(input, output));
 
         // A different input can have another unit and range: rescale the
         // setpoint slider, and carry the setpoint over at the same place
@@ -475,68 +492,167 @@ fn show_gains(window: &MainWindow, mode: Mode, gains: Gains) {
     window.set_kd(gains.kd as f32);
 }
 
-/// The auto-tune's four buttons on the Tuning page. Start and Stop only
-/// leave a request for the control thread, which runs the test
-/// (control.rs); Apply puts the suggested gains on the page and saves them.
-fn connect_autotune(window: &MainWindow, shared: &SharedState) {
+/// The auto-tune's buttons on the Tuning page. Start and Stop only leave
+/// a request for the control thread, which runs the test (control.rs).
+/// When it ends, the checked gains are already running and on the page
+/// (`show_autotune`); Keep saves them, Undo puts the old ones back. Save
+/// gains stores whatever the page shows, for gains set by hand.
+fn connect_autotune(window: &MainWindow, shared: &SharedState, inputs: Vec<Input>) {
     let state = Arc::clone(shared);
     window.on_autotune_start(move || state.lock().unwrap().autotune_request = Some(true));
     let state = Arc::clone(shared);
     window.on_autotune_stop(move || state.lock().unwrap().autotune_request = Some(false));
+
     let state = Arc::clone(shared);
-    window.on_autotune_discard(move || state.lock().unwrap().autotune = AutotuneStatus::Idle);
+    window.on_autotune_keep(move || {
+        let status = state.lock().unwrap().autotune.clone();
+        if let AutotuneStatus::Done {
+            mode, gains, input, ..
+        } = status
+        {
+            let note = save_note(input, mode, gains);
+            state.lock().unwrap().autotune = AutotuneStatus::Note(note);
+        }
+    });
 
     let state = Arc::clone(shared);
     let window_weak = window.as_weak();
-    window.on_autotune_apply(move || {
+    window.on_autotune_undo(move || {
         let window = window_weak.unwrap();
         // `clone` so the lock is released before the window is touched.
         let status = state.lock().unwrap().autotune.clone();
-        let AutotuneStatus::Done {
-            mode, gains, input, ..
+        if let AutotuneStatus::Done {
+            mode,
+            previous,
+            previous_d_filter_s,
+            ..
         } = status
-        else {
-            return;
-        };
-        show_gains(&window, mode, gains);
-        // Hand the new gains to the control thread, as a slider does.
-        window.invoke_settings_changed();
-        let note = match saved_tuning::save(input, mode, gains) {
-            Ok(path) => format!("Applied, and saved to {}.", path.display()),
-            Err(error) => format!("Applied, but not saved: {error}."),
-        };
-        state.lock().unwrap().autotune = AutotuneStatus::Applied(note);
+        {
+            show_gains(&window, mode, previous);
+            window.set_d_filter(previous_d_filter_s as f32);
+            window.invoke_settings_changed();
+            state.lock().unwrap().autotune =
+                AutotuneStatus::Note("Undone: the gains from before the auto-tune are back.".into());
+        }
+    });
+
+    let state = Arc::clone(shared);
+    let window_weak = window.as_weak();
+    window.on_save_gains(move || {
+        let window = window_weak.unwrap();
+        let input = inputs
+            .get(window.get_input_index() as usize)
+            .copied()
+            .unwrap_or(Input::SimulatedTank);
+        let settings = state.lock().unwrap().settings;
+        let note = save_note(input, settings.mode, settings.gains);
+        state.lock().unwrap().autotune = AutotuneStatus::Note(note);
     });
 }
 
+/// Save a mode and gains for an input; the line for the page.
+fn save_note(input: Input, mode: Mode, gains: Gains) -> String {
+    let what = format!(
+        "{} Kp {:.3}, Ki {:.3}, Kd {:.3} for {}",
+        saved_tuning::mode_name(mode),
+        gains.kp,
+        gains.ki,
+        gains.kd,
+        input.label()
+    );
+    match saved_tuning::save(input, mode, gains) {
+        Ok(path) => format!("Saved {what} in {}.", path.display()),
+        Err(error) => format!("Not saved ({error}): {what}."),
+    }
+}
+
+/// Show the auto-tune's state on the Tuning page. When a test has just
+/// ended, put its gains on the sliders once, so the screen's settings
+/// match what the control thread is already running.
+fn show_autotune(window: &MainWindow, shared: &SharedState, status: &AutotuneStatus) {
+    if let AutotuneStatus::Done {
+        mode,
+        gains,
+        d_filter_s,
+        on_page: false,
+        ..
+    } = status
+    {
+        show_gains(window, *mode, *gains);
+        window.set_d_filter(*d_filter_s as f32);
+        window.invoke_settings_changed();
+        if let AutotuneStatus::Done { on_page, .. } = &mut shared.lock().unwrap().autotune {
+            *on_page = true;
+        }
+    }
+    let (state, text) = autotune_view(status);
+    window.set_autotune_state(state);
+    if window.get_autotune_text() != text.as_str() {
+        window.set_autotune_text(text.into());
+    }
+}
+
 /// The auto-tune's state for the Tuning page: (state number, text).
+/// States: 0 idle, 1 running, 2 finished, 3 failed (window.slint).
 fn autotune_view(status: &AutotuneStatus) -> (i32, String) {
     match status {
         AutotuneStatus::Idle => (0, String::new()),
-        AutotuneStatus::Running { cycles, seconds } => (
+        AutotuneStatus::Relay { cycles, seconds } => (
             1,
-            format!("Running: {cycles} full swings so far, {seconds:.0} s. It needs about 5 steady ones."),
+            format!("Step 1 of 2, relay test: {cycles} full swings, {seconds:.0} s. It needs about 5 steady ones."),
         ),
+        AutotuneStatus::Checking {
+            softened,
+            seconds,
+            window,
+        } => {
+            let softer = match softened {
+                0 => String::new(),
+                n => format!(" (gains softened {n}×)"),
+            };
+            (
+                1,
+                format!("Step 2 of 2, checking the new gains on the graph{softer}: {seconds:.0} of {window:.0} s."),
+            )
+        }
         AutotuneStatus::Done {
             result,
             mode,
             gains,
+            d_filter_s,
             input,
-        } => (
-            2,
-            format!(
-                "{}: Ku {:.3}, Tu {:.1} s. Suggested for {}: Kp {:.3}, Ki {:.4}, Kd {:.3}.",
-                input.label(),
-                result.ku,
-                result.tu,
-                saved_tuning::mode_name(*mode),
-                gains.kp,
-                gains.ki,
-                gains.kd
-            ),
-        ),
+            softened,
+            warning,
+            ..
+        } => {
+            let softer = match softened {
+                0 => String::new(),
+                n => format!(", softened {n}× to stay calm"),
+            };
+            let filter = if *d_filter_s > 0.0 {
+                format!(", D filter {d_filter_s:.1} s")
+            } else {
+                String::new()
+            };
+            let warn = warning
+                .as_ref()
+                .map_or(String::new(), |w| format!("\nCareful: {w}."));
+            (
+                2,
+                format!(
+                    "{}: Ku {:.3}, Tu {:.1} s. Running now ({}{softer}): Kp {:.3}, Ki {:.3}, Kd {:.3}{filter}.{warn}",
+                    input.label(),
+                    result.ku,
+                    result.tu,
+                    saved_tuning::mode_name(*mode),
+                    gains.kp,
+                    gains.ki,
+                    gains.kd
+                ),
+            )
+        }
         AutotuneStatus::Failed(reason) => (3, format!("Auto-tune: {reason}.")),
-        AutotuneStatus::Applied(note) => (0, note.clone()),
+        AutotuneStatus::Note(note) => (0, note.clone()),
     }
 }
 
@@ -786,11 +902,7 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
             guard.autotune.clone(),
         )
     };
-    let (autotune_state, autotune_text) = autotune_view(&autotune);
-    window.set_autotune_state(autotune_state);
-    if window.get_autotune_text() != autotune_text.as_str() {
-        window.set_autotune_text(autotune_text.into());
-    }
+    show_autotune(window, shared, &autotune);
 
     // `.iter().map(...)` transforms each sample lazily; the closure
     // `|s| s.measured` picks one field. `.into()` converts a Rust String
@@ -829,8 +941,12 @@ fn update_control_page(window: &MainWindow, shared: &SharedState, output_board: 
             Output::SimulationOnly => None,
         };
         let mut status = status_text(&settings, latest, output_error);
-        if let AutotuneStatus::Running { cycles, .. } = autotune {
-            status = format!("AUTO-TUNE, swing {cycles}  {status}");
+        match autotune {
+            AutotuneStatus::Relay { cycles, .. } => {
+                status = format!("AUTO-TUNE 1/2, swing {cycles}  {status}");
+            }
+            AutotuneStatus::Checking { .. } => status = format!("AUTO-TUNE 2/2, checking  {status}"),
+            _ => {}
         }
         window.set_status(status.into());
     }
@@ -859,4 +975,30 @@ fn update_stats_page(
     let cpu = cpu_history.iter().copied();
     window.set_cpu_path(build_path(cpu, 100.0, CPU_HISTORY_LEN).into());
     update_rows(stats_model, stat_rows(&snapshot));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pid_rust_demo::sensors::FLOW_RATE;
+
+    #[test]
+    fn the_auto_button_keeps_a_real_input_after_an_e_stop() {
+        let flow = Input::Sensor {
+            sensor: SensorId::Flow,
+            signal: FLOW_RATE,
+        };
+        let pump_a = Output::Device(OutputId::PumpA);
+        // After an e-stop: real input, output on the simulation. Going
+        // live keeps the input and brings pump A back.
+        assert_eq!(real_sim_flip(flow, Output::SimulationOnly), (flow, pump_a));
+        // Live: back to the simulated version and "simulation only".
+        let (input, output) = real_sim_flip(flow, pump_a);
+        assert!(input.is_simulated());
+        assert_eq!(output, Output::SimulationOnly);
+        // From the simulation: the real version and pump A.
+        let (input, output) = real_sim_flip(Input::SimulatedTank, Output::SimulationOnly);
+        assert!(!input.is_simulated());
+        assert_eq!(output, pump_a);
+    }
 }
