@@ -111,12 +111,12 @@ VMA409 direction inputs are wired fixed (IN1 and IN3 to 3.3 V, IN2 and IN4 to GN
 this saves four pins. Full wiring: [VMA409 motor driver](#vma409-motor-driver) below.
 
 **Power pins:** the touchscreen uses one 5 V pin and one GND. Use 3.3 V (pins 1, 17) for the ultrasonic sensor,
-DHT-22, MCP4725 and GY-521. Use 5 V for the flow sensor. The pumps and the VMA409 get their own supply, with a common
+DHT-22 and GY-521. Use 5 V for the flow sensor. The pumps and the VMA409 get their own supply, with a common
 GND to the Pi.
 
 Pins 1 and 17 are the same 3.3 V supply, so several parts can share one pin (join the wires on a small terminal or
 Wago). About 500 mA is available; everything on 3.3 V here draws about 10 mA (ultrasonic 3 mA, DHT-22 1.5 mA,
-GY-521 4 mA, MCP4725 under 1 mA, VMA409 inputs almost nothing). Not on 3.3 V: the flow sensor (needs 4.7–15 V) and
+GY-521 4 mA, VMA409 inputs almost nothing). Not on 3.3 V: the flow sensor (needs 4.7–15 V) and
 anything with a motor, relay or LED strip. All GND pins are joined on the Pi too, so the five buttons can share one
 ground wire (pin 30 is between their pins).
 
@@ -331,12 +331,15 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Controller input** (Control page, or Sensors page): Simulated tank, Ultrasonic level, Flow rate, **Cascade,
   simulated** or **Cascade: level + flow**. The setpoint slider and the plot take the unit and range of the chosen
   input. Switching resets the controller so the output does not jump, and the setpoint moves to the same place on the
-  new range (20 of 40 cm becomes 1250 of 2500 ml/min).
-- **Flow rate** (since 11 December 2026): reading and setpoint in **ml/min**, 0–2500, whole millilitres (the Sensors
-  page shows "Flow … ml/min" too). The PID still works in l/min, so its gains mean the same as the inner loop's: Kp 0.15
-  is 15 % pump per l/min short (`Input::pid_scale`). With the starting gains a simulated 2500 ml/min pump with a 50 %
-  dead zone settles within 15 ml/min of 800, 1500 and 2200 ml/min (`control.rs` tests). The WPSE470 may not turn below
-  about 1000 ml/min, so lower setpoints may read 0. The cascade keeps l/min.
+  new range (20 of 40 cm becomes 250 of 500 ml/min).
+- **Flow rate** (since 11 December 2026): reading, setpoint and plot in **ml/min**, 0–500, whole millilitres (the Sensors
+  page shows "Flow … ml/min" too). The reading is the pulse count over **1 s**, so it lags the pump by about a second.
+  **Calibration: 8300 pulses per litre**, measured on 11 December 2026: pump A at 100 % filled 280 ml in 48 s
+  (350 ml/min) while the sensor gave a steady 48.4 pulses per second. The sellers' 300 per litre read 28 times too
+  high. Pump A then gives about 150 ml/min at 50 %, 210 at 60 %, 250 at 70 %, 280 at 80 %, 290 at 90 % and 345 at 100 %.
+  The PID works in steps of 100 ml/min (`Input::pid_scale`), so Kp 0.15 is 15 % pump per 100 ml/min short. With the
+  starting gains, a simulated pump that follows the measured curve settles within 15 ml/min of 180, 250 and 320 ml/min
+  (`control.rs` tests). The cascade keeps l/min.
 - **Cascade** (`src/cascade.rs`): the level loop (the Tuning page's mode and gains) sets a flow setpoint, 0 to *Max
   flow*; an inner PI loop (*Kp flow*, *Ki flow*, shown on the Tuning page only in cascade) sets pump A to deliver that
   flow. The plot adds the measured flow as a green line; the status line shows "flow X of Y l/min". The real cascade
@@ -352,7 +355,7 @@ the GPIO PWM block by its hardware address (`fe20c000.pwm`), so it never touches
 - **Auto/manual** (Control page): in manual the Output slider sets the output by hand. The controller tracks it,
   so going back to auto continues from the same output (bumpless). In P and PD modes there is no integral to absorb
   the difference, so a small jump remains.
-- **Lost reading**: in auto, if the input has no fresh value (ultrasonic 0.5 s, flow 2 s), the output goes to 0 % and
+- **Lost reading**: in auto, if the input has no fresh value (ultrasonic 0.5 s, flow 3 s), the output goes to 0 % and
   the status line says why. The plot shows a gap.
 - **Tuning page**: P/PI/PD/PID, gains, normal or inverted action, anti-windup on/off, derivative filter (0–2 s) and
   output limits. *Output minimum* starts at **50 %** (since 11 December 2026), where the pumps

@@ -18,7 +18,7 @@
 //! litres per minute it asks for.
 //!
 //! Rule of thumb: the inner loop must be several times faster than the
-//! outer one. Here the flow sensor reports every 0.5 s and the tank level
+//! outer one. Here the flow sensor reports every second and the tank level
 //! changes over tens of seconds, so that holds.
 //!
 //! Units, chosen so the Tuning page works unchanged:

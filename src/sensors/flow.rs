@@ -1,4 +1,5 @@
-//! WPSE470 water flow sensor (a Hall-effect turbine, 1–30 l/min).
+//! WPSE470 water flow sensor (a small Hall-effect turbine; on the rig it
+//! reads up to about 350 ml/min, see PULSES_PER_LITRE).
 //!
 //! Water spins a small turbine with a magnet; a Hall sensor gives one pulse
 //! per turn. The pulse rate is proportional to the flow:
@@ -30,13 +31,15 @@ use super::Driver;
 
 pub const FLOW_LINE: &str = "GPIO17";
 
-/// Pulses per litre. Sellers of the WPSE470 (1–30 l/min, 4.7–15 V) give
-/// about 3.33 ml per pulse, which is 300 pulses per litre (5 Hz per
-/// l/min). Until 8 December 2026 this was 450, a figure for other sensors.
-/// **Not verified on the rig.** Calibrate: pump exactly 1 litre into a
-/// measuring jug and read "Pulses" on the Sensors page: that count is the
-/// real value. Below about 1 l/min the turbine may not turn at all.
-pub const PULSES_PER_LITRE: f64 = 300.0;
+/// Pulses per litre, **measured on the rig** on 11 December 2026: pump A
+/// (the only pump connected) at 100 % filled 280 ml in 48 s (350 ml/min) while the
+/// sensor gave a steady 48.4 pulses per second, so
+///     48.4 * 60 / 0.35 = about 8300 pulses per litre (0.12 ml per pulse).
+/// The sellers' figure, 300 (3.33 ml per pulse), made every reading about
+/// 28 times too high. To refine it: note "Pulses" on
+/// the Sensors page, pump into a measuring jug, note "Pulses" again, and
+/// divide the difference by the litres in the jug.
+pub const PULSES_PER_LITRE: f64 = 8300.0;
 
 /// Millilitres in a litre: the flow signal is in ml/min.
 pub const ML_PER_LITRE: f64 = 1000.0;
@@ -153,11 +156,11 @@ mod tests {
 
     #[test]
     fn pulse_rate_converts_to_flow() {
-        // 300 pulses per litre: 5 pulses per second is 1 l/min.
-        assert!((pulses_to_flow_lpm(10, 2.0) - 1.0).abs() < 1e-9);
+        // 8300 pulses per litre: 83 pulses in 0.6 s is 1 l/min.
+        assert!((pulses_to_flow_lpm(83, 0.6) - 1.0).abs() < 1e-9);
         assert_eq!(pulses_to_flow_lpm(0, 0.5), 0.0);
         assert_eq!(pulses_to_flow_lpm(10, 0.0), 0.0);
-        // The Flow signal's top, 2500 ml/min, is 12.5 pulses per second.
-        assert!((pulses_to_flow_lpm(25, 2.0) * ML_PER_LITRE - 2500.0).abs() < 1e-9);
+        // The Flow signal's top, 500 ml/min, is 4150 pulses per minute.
+        assert!((pulses_to_flow_lpm(4150, 60.0) * ML_PER_LITRE - 500.0).abs() < 1e-9);
     }
 }

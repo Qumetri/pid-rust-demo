@@ -497,6 +497,26 @@ level setpoint -> [outer PID: level] -> flow setpoint (0..Max flow) -> [inner PI
 terminal connects to. A test checks its Pi pins against `src/pins.rs`. It is in IO-MAP's VMA409 section. All pictures
 are regenerated with `UPDATE_PINOUT=1 cargo test --lib svg`.
 
+### Flow sensor measured (11 December 2026)
+
+The flow reading went far past the old 2500 ml/min top of the scale. Logging every edge on GPIO17 (`gpiomon`) with
+pump A running showed **clean, real pulses**: 5–30 ms wide, evenly spaced, none with the pump off, and the turbine
+coasting to a stop afterwards. So the counting was right and the **conversion** was wrong. The owner timed pump A at
+100 %: 280 ml in 48 s, 350 ml/min, while the sensor gave 48.4 pulses per second, which is **8300 pulses per litre**
+(0.12 ml per pulse). The sellers' 300 per litre made every reading 28 times too high. Pump B is not connected yet.
+
+Changes: `PULSES_PER_LITRE` 300 → 8300; Flow top (plot and setpoint) 2500 → **500 ml/min**; the flow sensor is read **once a second**
+(it was every 0.5 s), so the reading jumps less; "stale" is now 3 s; the flow-rate PID works in steps of **100 ml/min**
+(it was l/min, too coarse for a 350 ml/min pump); the port scan's flow text said "l/min" but showed ml/min. Pump A,
+by output: about 150 ml/min at 50 %, 250 at 70 %, 345 at 100 % (IO-MAP §5).
+
+Still open: the **real cascade** still uses l/min with *Max flow* 10 l/min (slider 1–30), while pump A gives at most
+0.35 l/min, so its flow range and inner gains need resetting before it can work on the rig (the simulated cascade's
+tank has its own 18 l/min pump and is fine). Pump A already moves water at 50 %, so `PUMP_START` is probably lower than
+0.5: measure it. The pump PWM chip number can change between boots (`pwmchip0` today, the backlight `pwmchip1`), so
+always find it by its address `fe20c000`, as `src/hw/pwm.rs` does. For a finer calibration: note "Pulses", pump into a
+measuring jug, note "Pulses" again and divide the difference by the litres.
+
 ### Checklist for the next session on the Pi
 
 1. `git pull --ff-only`, rebuild, restart the UI.

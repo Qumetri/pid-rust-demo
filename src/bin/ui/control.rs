@@ -107,9 +107,9 @@ pub const HISTORY_LEN: usize = (HISTORY_SECONDS / DT) as usize;
 const SAFE_OUTPUT: f64 = 0.0;
 
 /// Time constant of the simulated flow sensor, in seconds. The real one
-/// counts pulses over 0.5 s, so its reading lags the pump; the simulated
+/// counts pulses over 1 s, so its reading lags the pump; the simulated
 /// cascade gets the same lag, so gains tuned on it suit the rig better.
-const SIM_FLOW_LAG_S: f64 = 0.5;
+const SIM_FLOW_LAG_S: f64 = 1.0;
 
 /// The newest value of one sensor signal, or None if it is stale.
 fn fresh(board: &SensorBoard, sensor: SensorId, signal: usize) -> Option<f64> {
@@ -260,7 +260,7 @@ pub fn run_control_loop(
 
 /// The setpoint after switching inputs: the same fraction of the new
 /// input's range, rounded to its decimals. A level of 20 of 40 cm becomes
-/// a flow of 1250 of 2500 ml/min, not 20 ml/min, which the pump cannot
+/// a flow of 250 of 500 ml/min, not 20 ml/min, which the pump cannot
 /// even hold.
 pub fn carry_setpoint(setpoint: f64, from: Input, to: Input) -> f64 {
     if from.unit() == to.unit() && from.max() == to.max() {
@@ -273,8 +273,8 @@ pub fn carry_setpoint(setpoint: f64, from: Input, to: Input) -> f64 {
 
 /// One step of the single loop (every input except the cascade): the
 /// output for this measurement. The PID sees the setpoint and measurement
-/// in the input's control units (`Input::pid_scale`: l/min for the flow
-/// rate, which is shown in ml/min); the plot keeps the shown units.
+/// in the input's control units (`Input::pid_scale`: steps of 100 ml/min
+/// for the flow rate, which is shown in ml/min); the plot keeps the shown units.
 fn single_loop_step(
     controller: &mut Pid,
     settings: &Settings,
@@ -416,19 +416,36 @@ mod tests {
         kd: 0.05,
     };
 
-    /// A small pump on the flow sensor: 2500 ml/min at full power, nothing
-    /// below `PUMP_START` (dead zone), and the sensor's 0.5 s lag.
+    /// Pump A as measured on 11 December 2026 (pulse rates at each output,
+    /// 8300 pulses per litre): ml/min at 50, 60 ... 100 % output, straight
+    /// lines in between, nothing below `PUMP_START` (dead zone).
+    const PUMP_A_MEASURED: [(f64, f64); 6] = [
+        (0.5, 152.0),
+        (0.6, 212.0),
+        (0.7, 249.0),
+        (0.8, 280.0),
+        (0.9, 286.0),
+        (1.0, 343.0),
+    ];
+
     fn pump_ml_per_min(output: f64) -> f64 {
         if output < PUMP_START {
-            0.0
-        } else {
-            2500.0 * (output - PUMP_START) / (1.0 - PUMP_START)
+            return 0.0;
         }
+        // `windows(2)` walks the table in overlapping pairs: (50 %, 60 %),
+        // (60 %, 70 %) ... Find the pair around `output`, interpolate.
+        for pair in PUMP_A_MEASURED.windows(2) {
+            let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+            if output <= x1 {
+                return y0 + (y1 - y0) * (output - x0) / (x1 - x0);
+            }
+        }
+        PUMP_A_MEASURED[PUMP_A_MEASURED.len() - 1].1
     }
 
     #[test]
     fn flow_mode_reaches_a_setpoint_in_ml_per_minute() {
-        for target in [800.0, 1500.0, 2200.0] {
+        for target in [180.0, 250.0, 320.0] {
             let settings = flow_settings(true, target, START, Mode::Pid);
             let mut pid = Pid::new(settings.mode, settings.gains, 0.0, 1.0);
             let mut flow = 0.0;
@@ -441,15 +458,15 @@ mod tests {
     }
 
     #[test]
-    fn flow_gains_are_per_litre_per_minute() {
-        // P only, Kp 0.2, 1000 ml/min short: 1 l/min × 0.2 = 20 % pump.
-        // Without the scale the PID would see 1000 and saturate at 100 %.
+    fn flow_gains_are_per_100_ml_per_minute() {
+        // P only, Kp 0.2, 100 ml/min short: 1 step × 0.2 = 20 % pump.
+        // Without the scale the PID would see 100 and saturate at 100 %.
         let gains = Gains {
             kp: 0.2,
             ki: 0.0,
             kd: 0.0,
         };
-        let settings = flow_settings(true, 1500.0, gains, Mode::P);
+        let settings = flow_settings(true, 600.0, gains, Mode::P);
         let mut pid = Pid::new(Mode::P, gains, 0.0, 1.0);
         let output = single_loop_step(&mut pid, &settings, Some(500.0), true);
         assert!((output - 0.2).abs() < 1e-9, "{output}");
@@ -480,9 +497,9 @@ mod tests {
             sensor: SensorId::Ultrasonic,
             signal: ULTRASONIC_LEVEL,
         };
-        assert_eq!(carry_setpoint(20.0, Input::SimulatedTank, flow), 1250.0);
-        assert_eq!(carry_setpoint(2500.0, flow, level), 40.0);
-        assert_eq!(carry_setpoint(1234.0, flow, Input::SimulatedTank), 19.7);
+        assert_eq!(carry_setpoint(20.0, Input::SimulatedTank, flow), 250.0);
+        assert_eq!(carry_setpoint(500.0, flow, level), 40.0);
+        assert_eq!(carry_setpoint(246.0, flow, Input::SimulatedTank), 19.7);
         // Same unit and range: unchanged.
         assert_eq!(carry_setpoint(20.0, Input::SimulatedTank, level), 20.0);
     }
@@ -548,7 +565,7 @@ mod tests {
         );
 
         // Flow rate, on the pump with its dead zone.
-        for target in [1200.0, 2200.0] {
+        for target in [180.0, 320.0] {
             let settings = Settings {
                 out_min: OUTPUT_MIN,
                 ..flow_settings(true, target, START, Mode::Pid)

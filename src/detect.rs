@@ -443,7 +443,8 @@ pub fn scan() -> PortReport {
             let _ = sensor.read(); // start counting from now
             sleep(FLOW_WINDOW);
             match sensor.read() {
-                Ok(values) => Finding::Found(format!("pulse sensor, {:.1} l/min", values[0])),
+                // values[0] is in ml/min (the Flow signal's unit).
+                Ok(values) => Finding::Found(format!("pulse sensor, {:.0} ml/min", values[0])),
                 Err(_) => Finding::Unknown(
                     "no pulses: a flow sensor shows itself only while water flows".into(),
                 ),

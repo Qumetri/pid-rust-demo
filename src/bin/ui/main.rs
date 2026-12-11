@@ -409,7 +409,7 @@ fn connect_settings(
 
         // A different input can have another unit and range: rescale the
         // setpoint slider, and carry the setpoint over at the same place
-        // on it (20 of 40 cm becomes 1250 of 2500 ml/min).
+        // on it (20 of 40 cm becomes 250 of 500 ml/min).
         let previous_input = shared.lock().unwrap().settings.input;
         if input != previous_input {
             window.set_pv_unit(input.unit().into());
